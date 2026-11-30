@@ -14,14 +14,14 @@ from urllib.parse import quote
 import httpx2
 import pytest
 import requests as req
-from cpr_contracts import (
-    Document,
-    DocumentLabelRelationship,
-    Label,
-)
 from polyfactory.factories.pydantic_factory import ModelFactory
 from vespa.application import Vespa
 
+from search.data_in_models import (
+    Document,
+    Label,
+    LabelRelationship,
+)
 from search.engines import OrderBy, Pagination
 from search.engines.dev_vespa import (
     DevVespaDocumentSearchEngine,
@@ -94,9 +94,9 @@ def _vespa_label_to_vespa_update(label: VespaLabel) -> VespaUpdate[VespaLabelUpd
     }
 
 
-class DocumentLabelRelationshipFactory(ModelFactory[DocumentLabelRelationship]):
+class LabelRelationshipFactory(ModelFactory[LabelRelationship]):
     @classmethod
-    def build(cls, factory_use_construct: bool = False, **kwargs: Any) -> DocumentLabelRelationship:
+    def build(cls, factory_use_construct: bool = False, **kwargs: Any) -> LabelRelationship:
         kwargs.setdefault("timestamp", None)
         return super().build(factory_use_construct=factory_use_construct, **kwargs)
 
@@ -105,14 +105,14 @@ class DocumentFactory(ModelFactory[Document]):
     @classmethod
     def build(cls, factory_use_construct: bool = False, **kwargs: Any) -> Document:
         if "labels" not in kwargs:
-            kwargs["labels"] = [DocumentLabelRelationshipFactory.build()]
+            kwargs["labels"] = [LabelRelationshipFactory.build()]
         if "documents" not in kwargs:
             kwargs["documents"] = []
         return super().build(factory_use_construct=factory_use_construct, **kwargs)
 
 
-def _make_label(label_id: str) -> DocumentLabelRelationship:
-    return DocumentLabelRelationship(
+def _make_label(label_id: str) -> LabelRelationship:
+    return LabelRelationship(
         type="entity_type",
         value=Label(id=label_id, value=label_id, type="entity_type", labels=[]),
         timestamp=None,
@@ -395,7 +395,7 @@ async def test_linguistics_label_tokens_are_not_stemmed(vespa_app: Vespa, live_h
         title="Running Waters document",
         description="Test description",
         labels=[
-            DocumentLabelRelationship(
+            LabelRelationship(
                 type="topic",
                 value=Label(id="running-waters", value="Running Waters", type="topic", labels=[]),
                 timestamp=None,
@@ -433,7 +433,7 @@ async def test_linguistics_geography_synonym_expansion(vespa_app: Vespa, live_ht
         title="xyzzygeotestuk document",
         description="A climate policy document",
         labels=[
-            DocumentLabelRelationship(
+            LabelRelationship(
                 type="geography",
                 value=Label(id="united-kingdom", value="United Kingdom", type="geography", labels=[]),
                 timestamp=None,
@@ -444,7 +444,7 @@ async def test_linguistics_geography_synonym_expansion(vespa_app: Vespa, live_ht
         title="xyzzygeotestus document",
         description="A US environmental policy document",
         labels=[
-            DocumentLabelRelationship(
+            LabelRelationship(
                 type="geography",
                 value=Label(id="united-states", value="United States", type="geography", labels=[]),
                 timestamp=None,
@@ -481,7 +481,7 @@ async def test_linguistics_geography_accent_folding(
         title="xyzzygeoaccenttest turkiye document",
         description="A climate policy document",
         labels=[
-            DocumentLabelRelationship(
+            LabelRelationship(
                 type="geography",
                 value=Label(id="turkiye", value="Türkiye", type="geography", labels=[]),
                 timestamp=None,
@@ -492,7 +492,7 @@ async def test_linguistics_geography_accent_folding(
         title="xyzzygeoaccenttest unrelated document",
         description="An unrelated environmental policy document",
         labels=[
-            DocumentLabelRelationship(
+            LabelRelationship(
                 type="geography",
                 value=Label(id="france", value="France", type="geography", labels=[]),
                 timestamp=None,
@@ -552,7 +552,7 @@ async def test_linguistics_geography_multi_word_alias(
         title="xyzzygeomultiword matching document",
         description="A climate policy document",
         labels=[
-            DocumentLabelRelationship(
+            LabelRelationship(
                 type="geography",
                 value=Label(
                     id=geography.lower(), value=geography, type="geography", labels=[]
@@ -565,7 +565,7 @@ async def test_linguistics_geography_multi_word_alias(
         title="xyzzygeomultiword unrelated document",
         description="An unrelated environmental policy document",
         labels=[
-            DocumentLabelRelationship(
+            LabelRelationship(
                 type="geography",
                 value=Label(id="france", value="France", type="geography", labels=[]),
                 timestamp=None,

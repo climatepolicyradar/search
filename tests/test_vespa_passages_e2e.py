@@ -22,17 +22,17 @@ from typing import Any
 import httpx2
 import pytest
 import requests as req
-from cpr_contracts import (
-    Document,
-    DocumentLabelRelationship,
-    DocumentRelationship,
-    DocumentWithoutDocumentRelationships,
-    Label,
-)
 from polyfactory.factories.pydantic_factory import ModelFactory
 from vespa.application import Vespa
 from vespa.deployment import VespaDocker
 
+from search.data_in_models import (
+    Document,
+    DocumentRelationship,
+    DocumentWithoutRelationships,
+    Label,
+    LabelRelationship,
+)
 from search.engines import OrderBy, Pagination
 from search.engines.dev_vespa import (
     DevVespaPassageSearchEngine,
@@ -74,11 +74,11 @@ _TOC_TEXT = (
 )
 
 
-class DocumentLabelRelationshipFactory(ModelFactory[DocumentLabelRelationship]):
+class LabelRelationshipFactory(ModelFactory[LabelRelationship]):
     @classmethod
     def build(
         cls, factory_use_construct: bool = False, **kwargs: Any
-    ) -> DocumentLabelRelationship:
+    ) -> LabelRelationship:
         kwargs.setdefault("timestamp", None)
         return super().build(factory_use_construct=factory_use_construct, **kwargs)
 
@@ -88,7 +88,7 @@ class DocumentFactory(ModelFactory[Document]):
     def build(cls, factory_use_construct: bool = False, **kwargs: Any) -> Document:
         if "labels" not in kwargs:
             kwargs["labels"] = [
-                DocumentLabelRelationshipFactory.build(
+                LabelRelationshipFactory.build(
                     factory_use_construct=factory_use_construct
                 )
             ]
@@ -286,8 +286,8 @@ def _feed_passage_with_labels(
     r.raise_for_status()
 
 
-def _principal_label() -> DocumentLabelRelationship:
-    return DocumentLabelRelationship(
+def _principal_label() -> LabelRelationship:
+    return LabelRelationship(
         type="status",
         value=Label(
             id="status::Principal", type="status", value="Principal", labels=[]
@@ -1601,7 +1601,7 @@ def test_passage_fields_tokenize_differently(vespa_app: Vespa):
 def _member_of(principal_id: str) -> DocumentRelationship:
     return DocumentRelationship(
         type="member_of",
-        value=DocumentWithoutDocumentRelationships(id=principal_id, title="Principal"),
+        value=DocumentWithoutRelationships(id=principal_id, title="Principal"),
     )
 
 
