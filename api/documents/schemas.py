@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from api.taxonomy.models import TaxonomyNode
+
 
 class CDNSource(BaseModel):
     type: Literal["cdn"]
@@ -80,6 +82,7 @@ class Document(BaseModel):
     attributes: DocumentAttributes | None
     attribution: Attribution | None
     labels: list[Label]
+    taxonomy: list[TaxonomyNode] | None
     events: list[Event]
     parents: list[Document] | None
     children: list[Document] | None

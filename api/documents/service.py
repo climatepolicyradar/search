@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Literal
@@ -5,9 +6,42 @@ from typing import Literal
 from api.documents import schemas
 from api.documents.models import DocumentMetadata
 from api.documents.storage import DocumentMetadataStorage
+from api.taxonomy.models import LabelNode, TaxonomyNode, select
 from api.taxonomy.service import TaxonomyService
 
 type Direction = Literal["parents", "children"]
+
+
+def _document_and_children(
+    row: DocumentMetadata,
+    rows_by_id: dict[str, DocumentMetadata],
+) -> list[DocumentMetadata]:
+    seen: dict[str, DocumentMetadata] = {}
+    pending = [row]
+    while pending:
+        current = pending.pop()
+        if current.id in seen:
+            continue
+        seen[current.id] = current
+        pending.extend(rows_by_id[link.id] for link in current.children if link.id in rows_by_id)
+    return list(seen.values())
+
+
+def _taxonomy_tree(
+    row: DocumentMetadata,
+    rows_by_id: dict[str, DocumentMetadata],
+    selected: list[LabelNode] | None,
+) -> list[TaxonomyNode] | None:
+    if selected is None:
+        return None
+
+    counts = Counter(
+        label_id
+        for node in _document_and_children(row=row, rows_by_id=rows_by_id)
+        for label_id in {label.id for label in node.labels}
+    )
+
+    return [response for node in selected if (response := node.response(counts, prune=True))]
 
 
 def _datetime(epoch_seconds: int | None) -> datetime | None:
@@ -44,7 +78,10 @@ def _attributes(row: DocumentMetadata) -> schemas.DocumentAttributes | None:
             fund_spend_usd=row.project_fund_spend_usd,
         )
     if row.action_taken is not None:
-        return schemas.LitigationCaseDocument(type="litigation_case_document", action_taken=row.action_taken)
+        return schemas.LitigationCaseDocument(
+            type="litigation_case_document",
+            action_taken=row.action_taken,
+        )
     return None
 
 
@@ -72,18 +109,21 @@ class DocumentService:
         self,
         slug: str,
         include: list[list[Direction]],
+        taxonomy: list[str],
     ) -> schemas.Document | None:
         """Fetch a document with the relations its include paths reach, or None when it doesn't exist."""
         focus = await self._storage.document(slug)
         if focus is None:
             return None
 
+        selected = select(self._taxonomy.roots(), taxonomy) if taxonomy else None
         rows = await self._storage.graph(focus.root_ids)
         rows_by_id = {row.id: row for row in rows}
         return self._document(
             row=focus,
             paths=include,
             rows_by_id=rows_by_id,
+            selected=selected,
         )
 
     def _related(
@@ -92,6 +132,7 @@ class DocumentService:
         row: DocumentMetadata,
         paths: list[list[Direction]],
         rows_by_id: dict[str, DocumentMetadata],
+        selected: list[LabelNode] | None,
     ) -> list[schemas.Document] | None:
         matching = [path for path in paths if path[0] == direction]
         if not matching:
@@ -103,6 +144,7 @@ class DocumentService:
             self._document(
                 row=rows_by_id[link.id],
                 rows_by_id=rows_by_id,
+                selected=selected,
                 paths=remaining,
             )
             for link in links
@@ -130,6 +172,7 @@ class DocumentService:
         row: DocumentMetadata,
         paths: list[list[Direction]],
         rows_by_id: dict[str, DocumentMetadata],
+        selected: list[LabelNode] | None,
     ) -> schemas.Document:
         return schemas.Document(
             id=row.id,
@@ -144,16 +187,23 @@ class DocumentService:
             source=_source(row),
             variant=row.variant,
             labels=list(self._labels(row=row)),
+            taxonomy=_taxonomy_tree(
+                rows_by_id=rows_by_id,
+                selected=selected,
+                row=row,
+            ),
             events=list(self._events(row=row)),
             parents=self._related(
                 rows_by_id=rows_by_id,
                 direction="parents",
+                selected=selected,
                 paths=paths,
                 row=row,
             ),
             children=self._related(
                 rows_by_id=rows_by_id,
                 direction="children",
+                selected=selected,
                 paths=paths,
                 row=row,
             ),

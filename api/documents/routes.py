@@ -26,6 +26,17 @@ class GraphQuery(BaseModel):
             "- `children.children` — its children and their children"
         ),
     )
+    taxonomy: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Glob patterns over label paths, as for `labels:taxonomy`'s `include`. Each "
+            "returned document gets the matching label trees, counted over itself and every "
+            "document beneath it whether or not `include` reaches them, and pruned to labels "
+            "with a count. Repeatable.\n\n"
+            "- `**/jurisdiction::*` — the courts a case was heard in\n"
+            "- `**/concept::*` — on a family, its concepts counted over its documents"
+        ),
+    )
 
 
 router = APIRouter(tags=["documents"])
@@ -41,8 +52,9 @@ async def read_document_graph(
     query: Annotated[GraphQuery, Query()],
     service: DocumentServiceDep,
 ) -> ItemResponse[schemas.Document]:
-    """Fetches a document by slug with the parents and children its `include` paths reach."""
+    """Fetches a document by slug with the parents and children its `include` paths reach, and the label trees its `taxonomy` patterns match."""
     document = await service.document(
+        taxonomy=query.taxonomy,
         include=query.include,
         slug=slug,
     )
