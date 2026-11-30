@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.13.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -488,14 +488,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c5/c6/1eaa4495ff4640e80d9af64f540e427ba1596a20f735d4c4750fe0386d07/coolname-2.2.0.tar.gz", hash = "sha256:6c5d5731759104479e7ca195a9b64f7900ac5bead40183c09323c7d0be9e75c7", size = 59006, upload-time = "2023-01-09T14:50:41.724Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1b/b1/5745d7523d8ce53b87779f46ef6cf5c5c342997939c2fe967e607b944e43/coolname-2.2.0-py2.py3-none-any.whl", hash = "sha256:4d1563186cfaf71b394d5df4c744f8c41303b6846413645e31d31915cdeb13e8", size = 37849, upload-time = "2023-01-09T14:50:39.897Z" },
-]
-
-[[package]]
-name = "cpr-contracts"
-version = "0.1.3"
-source = { git = "https://github.com/climatepolicyradar/contracts?tag=v0.1.3#8b35ea524c4acfb911aa53f6c2713d24e4f320b6" }
-dependencies = [
-    { name = "pydantic" },
 ]
 
 [[package]]
@@ -1142,8 +1134,8 @@ name = "httpcore2"
 version = "2.16.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11" },
-    { name = "truststore" },
+    { name = "h11", marker = "sys_platform != 'emscripten'" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/92/9d/df40b41f7db0370f82019820709244e7b660c52aa3da3c9e5c4e8141f6e6/httpcore2-2.16.2.tar.gz", hash = "sha256:6c519d0f7b44f7269fa9bbb4d2763db395a4a2370f046d8e8e0a4b38227815d2", size = 70064, upload-time = "2026-11-16T10:12:19.491Z" }
 wheels = [
@@ -3224,7 +3216,6 @@ source = { editable = "." }
 dependencies = [
     { name = "boto3" },
     { name = "components" },
-    { name = "cpr-contracts" },
     { name = "fastapi", extra = ["standard"] },
     { name = "fastmcp" },
     { name = "httpx2" },
@@ -3280,7 +3271,6 @@ research = [
 requires-dist = [
     { name = "boto3", specifier = ">=1.44.9" },
     { name = "components", git = "https://github.com/climatepolicyradar/infra?subdirectory=components&tag=v1.2.1" },
-    { name = "cpr-contracts", git = "https://github.com/climatepolicyradar/contracts?tag=v0.1.3" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.143.3" },
     { name = "fastmcp", specifier = ">=4.2.4" },
     { name = "httpx2", specifier = ">=2.16.2" },

@@ -11,10 +11,10 @@ from typing import NotRequired, TypedDict
 import httpx2
 import pytest
 import requests as req
-from cpr_contracts import Document
 from vespa.application import Vespa
 from vespa.deployment import VespaDocker
 
+from search.data_in_models import Document
 from search.engines import OrderBy, Pagination
 from search.engines.dev_vespa import (
     DevVespaDocumentSearchEngine,
