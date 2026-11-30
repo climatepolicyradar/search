@@ -5,21 +5,21 @@ description = "Tests for measuring the relevance of our search results"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-  "boto3>=1.44.9",
+  "boto3>=1.44.12",
   "fastapi[standard]>=0.143.3",
   "httpx2>=2.16.2",
-  "posthog>=8.1.0",
+  "posthog>=8.4.0",
   # @related: PREFECT_VERSION
   # This should match the Dockerfiles using prefect as that's what we deploy to prefect
   # which can cause unexpected results.
-  "prefect[slack]==3.9.4",
+  "prefect[slack]==3.9.5",
   "pydantic>=2.14.4",
   "pydantic-settings>=2.16.3",
   "python-dotenv>=1.2.4",
-  "pyvespa>=1.2.10",
+  "pyvespa>=1.2.11",
   "requests>=2.34.2",
   "rich>=15.0.0",
-  "typer>=0.29.2",
+  "typer>=0.29.3",
   "uvicorn>=0.54.0",
   "components>=1.0.5",
   "polyfactory>=3.5.0",
@@ -33,11 +33,11 @@ dependencies = [
   "opentelemetry-instrumentation-requests>=0.59b0",
   "opentelemetry-instrumentation-httpx>=0.59b0",
   "pyright>=1.1.414",
-  "moto>=5.2.5",
+  "moto>=5.2.6",
   "wandb>=0.31.0",
   "pandas>=3.1.1",
   "scikit-learn>=1.9.1",
-  "fastmcp>=4.2.4",
+  "fastmcp>=4.2.6",
   "pycountry>=26.2.16",
 ]
 
@@ -47,14 +47,14 @@ dev = [
   "pulumi-aws>=7.55.0,<8.0.0",
   "pulumi-docker>=5.3.0,<6.0.0",
   "pulumi-docker-build>=0.0.23,<1.0.0",
-  "pulumi-pulumiservice>=1.8.0",
-  "pulumi>=3.277.0,<4.0.0",
+  "pulumi-pulumiservice>=1.10.1",
+  "pulumi>=3.278.0,<4.0.0",
   "pytest>=9.2.0",
   "pytest-asyncio>=1.5.0",
-  "hypothesis>=6.170.17",
+  "hypothesis>=6.170.22",
   "boto3-stubs[s3,ssm]>=1.44.7",
-  "pulumiverse-grafana>=2.45.0",
-  "pydantic-evals>=2.71.0",
+  "pulumiverse-grafana>=2.46.0",
+  "pydantic-evals>=2.76.0",
   "wandb[eval-table]>=0.31.2",
 ]
 
