@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 import httpx2
 from pydantic import AnyHttpUrl
 
+from api.documents.service import DocumentService
+from api.documents.storage import DocumentMetadataStorage
 from api.sitemap.storage import SitemapStorage
 from api.state import State
 from api.taxonomy.service import TaxonomyService
@@ -31,6 +33,11 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
     documents = StubDocumentSearchEngine()
     taxonomy =TaxonomyService(labels=labels, documents=documents)
     sitemap = SitemapStorage(settings=TEST_SETTINGS, httpx=httpx)
+    document_metadata = DocumentMetadataStorage(settings=TEST_SETTINGS, httpx=httpx)
+    document_service = DocumentService(
+        storage=document_metadata,
+        taxonomy=taxonomy,
+    )
 
     yield State(
         httpx=httpx,
@@ -38,4 +45,5 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         documents=documents,
         taxonomy=taxonomy,
         sitemap=sitemap,
+        document_service=document_service,
     )

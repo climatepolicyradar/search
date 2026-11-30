@@ -1,0 +1,16 @@
+from typing import Annotated
+
+from fastapi import Depends
+
+from api.documents.service import DocumentService
+from api.state import StateDep
+
+
+def _document_service(state: StateDep) -> DocumentService:
+    return state.document_service
+
+
+DocumentServiceDep = Annotated[
+    DocumentService,
+    Depends(_document_service),
+]
