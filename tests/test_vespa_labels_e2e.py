@@ -171,7 +171,6 @@ def _feed_concepts(
             "type": "concept",
             "value": concept_name,
             "count": 1,
-            "passages_id": "test",
         }
     ]
 

@@ -1144,7 +1144,6 @@ def _feed_concept_counts(
                             "type": "concept",
                             "value": concept_id.removeprefix("concept::"),
                             "count": count,
-                            "passages_id": "test",
                         }
                         for concept_id, count in counts.items()
                     ]
