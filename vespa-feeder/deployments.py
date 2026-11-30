@@ -15,6 +15,7 @@ from prefect.docker import DockerImage
 from prefect.schedules import Cron
 from prefect.types.entrypoint import EntrypointType
 from prefect.variables import Variable
+from vespa_feeder.document_metadata.flow import document_metadata_feeder_flow
 from vespa_feeder.documents.flow import documents_feeder_flow
 from vespa_feeder.labels.flow import labels_feeder_flow
 from vespa_feeder.passages.flow import passages_feeder_flow
@@ -47,6 +48,7 @@ _FEEDS: list[VespaFeederDeployment] = [
     VespaFeederDeployment(flow=labels_feeder_flow, cron="30 8 * * *"),
     VespaFeederDeployment(flow=documents_feeder_flow, cron="30 8 * * *"),
     VespaFeederDeployment(flow=passages_feeder_flow, cron="30 8 * * *"),
+    VespaFeederDeployment(flow=document_metadata_feeder_flow, cron="30 8 * * *"),
 ]
 
 _DEFAULT_JOB_VARIABLES_NAME = "ecs-default-job-variables-prefect-mvp-prod"
