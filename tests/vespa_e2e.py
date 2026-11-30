@@ -172,7 +172,6 @@ class VespaLabelField(TypedDict):
     relationship: str | None
     # 👇 do not rely on these, they are experimental
     count: int | None
-    passages_id: str | None
 
 
 class VespaDocument(TypedDict):
@@ -307,7 +306,6 @@ def _source_document_to_vespa_update(
                     "timestamp": _to_unix_timestamp(label.timestamp),
                     "relationship": label.type,
                     "count": None,
-                    "passages_id": None,
                 }
                 for label in (document.labels or [])
             ]

@@ -44,7 +44,6 @@ def get_labels_from_vespa_response(
                     type="concept",
                     value=concept.get("value", MISSING_PLACEHOLDER),
                 ),
-                passages_id=None,
                 count=concept.get("count"),
                 document_id=concept.get("document_id"),
             )
