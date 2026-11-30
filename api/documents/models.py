@@ -5,11 +5,6 @@ from pydantic import Field
 from search.engines.vespa_query.response import ByNameModel
 
 
-class DocumentLink(ByNameModel):
-    id: str
-    relation: str
-
-
 class LabelLink(ByNameModel):
     id: str
     relationship: str
@@ -33,7 +28,7 @@ class DocumentMetadata(ByNameModel):
     cdn_url: str | None = None
     content_type: str | None = None
     source_url: str | None = None
-    variant: str | None = None
+    document_variant: str | None = None
     action_taken: str | None = None
     case_number: str | None = None
     case_status: str | None = None
@@ -46,8 +41,8 @@ class DocumentMetadata(ByNameModel):
     attribution_text: str | None = None
     attribution_image_url: str | None = None
     attribution_url: str | None = None
-    parents: list[DocumentLink] = Field(default_factory=list)
-    children: list[DocumentLink] = Field(default_factory=list)
+    parent_ids: list[str] = Field(default_factory=list)
+    child_ids: list[str] = Field(default_factory=list)
     root_ids: list[str]
     labels: list[LabelLink] = Field(default_factory=list)
     events: list[Event] = Field(default_factory=list)

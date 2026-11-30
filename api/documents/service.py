@@ -23,7 +23,7 @@ def _document_and_children(
         if current.id in seen:
             continue
         seen[current.id] = current
-        pending.extend(rows_by_id[link.id] for link in current.children if link.id in rows_by_id)
+        pending.extend(rows_by_id[child_id] for child_id in current.child_ids if child_id in rows_by_id)
     return list(seen.values())
 
 
@@ -138,17 +138,17 @@ class DocumentService:
         if not matching:
             return None
 
-        links = row.parents if direction == "parents" else row.children
+        ids = row.parent_ids if direction == "parents" else row.child_ids
         remaining = [path[1:] for path in matching if len(path) > 1]
         return [
             self._document(
-                row=rows_by_id[link.id],
+                row=rows_by_id[related_id],
                 rows_by_id=rows_by_id,
                 selected=selected,
                 paths=remaining,
             )
-            for link in links
-            if link.id in rows_by_id
+            for related_id in ids
+            if related_id in rows_by_id
         ]
 
     def _labels(self, row: DocumentMetadata) -> Iterator[schemas.Label]:
@@ -185,7 +185,7 @@ class DocumentService:
             attributes=_attributes(row),
             attribution=_attribution(row),
             source=_source(row),
-            variant=row.variant,
+            variant=row.document_variant,
             labels=list(self._labels(row=row)),
             taxonomy=_taxonomy_tree(
                 rows_by_id=rows_by_id,

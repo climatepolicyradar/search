@@ -11,7 +11,7 @@ from fastmcp.server.dependencies import get_context
 from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 
 from api.documents.service import DocumentService
-from api.documents.storage import DocumentMetadataStorage
+from api.documents.storage import DocumentMetadataStorage, VespaDocumentMetadataStorage
 from api.settings import settings
 from api.sitemap.storage import SitemapStorage
 from api.taxonomy.service import TaxonomyService
@@ -30,6 +30,7 @@ class State:
     documents: DocumentSearchEngine
     taxonomy: TaxonomyService
     sitemap: SitemapStorage
+    document_metadata: DocumentMetadataStorage
     document_service: DocumentService
 
     @classmethod
@@ -43,11 +44,31 @@ class State:
         async with httpx2.AsyncClient(http2=True) as client:
             HTTPX2ClientInstrumentor.instrument_client(client)  # pyright: ignore[reportArgumentType]
 
-            labels = DevVespaLabelSearchEngine(settings=settings, httpx=client)
-            documents = DevVespaDocumentSearchEngine(settings=settings, httpx=client)
-            taxonomy = TaxonomyService(labels=labels, documents=documents)
-            sitemap = SitemapStorage(settings=settings, httpx=client)
-            document_metadata = DocumentMetadataStorage(settings=settings, httpx=client)
+            labels = DevVespaLabelSearchEngine(
+                settings=settings,
+                httpx=client,
+            )
+
+            documents = DevVespaDocumentSearchEngine(
+                settings=settings,
+                httpx=client,
+            )
+
+            taxonomy = TaxonomyService(
+                documents=documents,
+                labels=labels,
+            )
+
+            sitemap = SitemapStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            document_metadata = VespaDocumentMetadataStorage(
+                settings=settings,
+                httpx=client,
+            )
+
             document_service = DocumentService(
                 storage=document_metadata,
                 taxonomy=taxonomy,
@@ -59,6 +80,7 @@ class State:
                 documents=documents,
                 taxonomy=taxonomy,
                 sitemap=sitemap,
+                document_metadata=document_metadata,
                 document_service=document_service,
             )
 

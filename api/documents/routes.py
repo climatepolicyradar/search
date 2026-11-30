@@ -2,7 +2,7 @@ from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, PlainSerializer
 
 from api.documents import schemas
 from api.documents.deps import DocumentServiceDep
@@ -11,12 +11,20 @@ from api.models import ItemResponse
 from api.responses import ITEM_RESPONSES
 
 
-def _split(value: str) -> list[str]:
-    return value.split(".")
+def _split(value: str | list[str]) -> list[str]:
+    match value:
+        case str():
+            return value.split(".")
+        case _:
+            return value
+
+
+def _join(value: list[Direction]) -> str:
+    return ".".join(value)
 
 
 class GraphQuery(BaseModel):
-    include: list[Annotated[list[Direction], BeforeValidator(_split)]] = Field(
+    include: list[Annotated[list[Direction], BeforeValidator(_split), PlainSerializer(_join)]] = Field(
         default_factory=list,
         description=(
             "Relations to return with the document, as `.`-separated `parents` and "
@@ -52,7 +60,12 @@ async def read_document_graph(
     query: Annotated[GraphQuery, Query()],
     service: DocumentServiceDep,
 ) -> ItemResponse[schemas.Document]:
-    """Fetches a document by slug with the parents and children its `include` paths reach, and the label trees its `taxonomy` patterns match."""
+    """
+    Fetches a document by slug.
+
+    `include` adds the parents and children its paths reach,
+    and `taxonomy` adds the label trees its patterns match.
+    """
     document = await service.document(
         taxonomy=query.taxonomy,
         include=query.include,

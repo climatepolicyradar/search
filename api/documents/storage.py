@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Protocol
 
 import httpx2
 
@@ -7,7 +7,17 @@ from search.engines.vespa_query.client import Settings, aexecute_vespa_query
 from search.engines.vespa_query.response import VespaHit, VespaResponse
 
 
-class DocumentMetadataStorage:
+class DocumentMetadataStorage(Protocol):
+    async def document(self, slug: str) -> DocumentMetadata | None:
+        """Fetch one displayable document by slug, or None when there is no such document."""
+        ...
+
+    async def graph(self, root_ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch every displayable document in the trees under the given roots."""
+        ...
+
+
+class VespaDocumentMetadataStorage:
     def __init__(self, settings: Settings, httpx: httpx2.AsyncClient) -> None:
         self.settings = settings
         self._httpx = httpx
