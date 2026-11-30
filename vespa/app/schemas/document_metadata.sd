@@ -4,76 +4,100 @@ schema document_metadata {
             indexing: attribute | summary
             attribute: fast-search
         }
+
         field content_hash type long {
             indexing: attribute
         }
+
         field type type string {
             indexing: attribute | summary
         }
+
         field title type string {
             indexing: attribute | summary
         }
+
         field description type string {
             indexing: attribute | summary
         }
+
         field slug type string {
             indexing: attribute | summary
             attribute: fast-search
         }
+
         field status type string {
             indexing: attribute | summary
         }
+
         field published_date type long {
             indexing: attribute | summary
         }
+
         field last_updated_date type long {
             indexing: attribute | summary
         }
+
         field cdn_url type string {
             indexing: attribute | summary
         }
+
         field content_type type string {
             indexing: attribute | summary
         }
+
         field source_url type string {
             indexing: attribute | summary
         }
+
         field document_variant type string {
             indexing: attribute | summary
         }
+
         field action_taken type string {
             indexing: attribute | summary
         }
+
         field case_number type string {
             indexing: attribute | summary
         }
+
         field case_status type string {
             indexing: attribute | summary
         }
+
         field provider_id type long {
             indexing: attribute | summary
         }
+
         field project_id type string {
             indexing: attribute | summary
         }
+
         field project_url type string {
             indexing: attribute | summary
         }
+
         field project_co_financing_usd type long {
             indexing: attribute | summary
         }
+
         field project_fund_spend_usd type long {
             indexing: attribute | summary
         }
+
         field attribution_provider type string {
             indexing: attribute | summary
         }
+
         field attribution_text type string {
             indexing: attribute | summary
         }
+
         field attribution_image_url type string {
             indexing: attribute | summary
         }
+
         field attribution_url type string {
             indexing: attribute | summary
         }
@@ -81,9 +105,11 @@ schema document_metadata {
         field parent_ids type array<string> {
             indexing: attribute | summary
         }
+
         field child_ids type array<string> {
             indexing: attribute | summary
         }
+
         field root_ids type array<string> {
             indexing: attribute | summary
             attribute: fast-search
@@ -94,6 +120,7 @@ schema document_metadata {
             field relationship type string {}
             field mention_count type int {}
         }
+
         field labels type array<label_link> {
             indexing: summary
             struct-field id { indexing: attribute }
@@ -105,6 +132,7 @@ schema document_metadata {
             field timestamp type long {}
             field value type string {}
         }
+
         field events type array<event> {
             indexing: summary
             struct-field timestamp { indexing: attribute }
