@@ -106,13 +106,15 @@ def _described(label: Label, description: str) -> LabelSearchResult:
 def test_a_parent_seen_first_as_a_relationship_keeps_its_description() -> None:
     fetched = [_fetched(FLASH_FLOOD), _described(FLOODING, "Water on dry land")]
     node = _by_id(tree(merge([], fetched)))["concept::Q1"]
-    assert node.response({}).description == "Water on dry land"
+    response = node.response({})
+    assert response and response.description == "Water on dry land"
 
 
 def test_a_description_survives_pruning() -> None:
     fetched = [_described(FLOODING, "Water on dry land"), _fetched(FLASH_FLOOD)]
     nodes = select(tree(merge([], fetched)), ["**/concept::Q2"])
-    assert nodes[0].response({}).description == "Water on dry land"
+    response = nodes[0].response({})
+    assert response and response.description == "Water on dry land"
 
 
 def test_a_label_with_two_parents_hangs_under_both() -> None:
@@ -332,7 +334,7 @@ def test_counts_reach_a_shared_node_under_every_parent() -> None:
     policy = Label(id="category::Policy", type="category", value="Policy", labels=[])
     shared = _parented("concept::Q1", "concept", "Flooding", [law, policy])
     roots = tree(merge([law, policy], [_fetched(shared)]))
-    counted = [root.response({"concept::Q1": 7}) for root in roots]
+    counted = [response for root in roots if (response := root.response({"concept::Q1": 7}))]
     assert [root.children[0].count for root in counted] == [7, 7]
 
 
@@ -341,7 +343,7 @@ def test_a_count_is_not_written_onto_the_shared_tree() -> None:
     roots = tree(merge([law], []))
     first = roots[0].response({"category::Law": 7})
     second = roots[0].response({})
-    assert [first.count, second.count] == [7, 0]
+    assert first and second and [first.count, second.count] == [7, 0]
 
 
 def test_a_shared_node_is_kept_only_where_the_pattern_matched() -> None:
