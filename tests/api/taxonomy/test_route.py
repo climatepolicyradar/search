@@ -159,6 +159,31 @@ async def test_children_are_nested_under_their_parent(
     assert [child["id"] for child in children] == ["keyword::Flood"]
 
 
+async def test_prune_drops_a_subtree_with_no_documents(
+    test_client: TestClient,
+    state: State,
+    labels: StubLabelSearchEngine,
+    documents: StubDocumentSearchEngine,
+) -> None:
+    await _load(state, labels)
+    documents.add_label_counts_response({})
+    response = test_client.get("/search/labels:taxonomy", params={"prune": "true"})
+    assert response.json()["data"] == []
+
+
+async def test_prune_keeps_an_uncounted_parent_of_a_counted_child(
+    test_client: TestClient,
+    state: State,
+    labels: StubLabelSearchEngine,
+    documents: StubDocumentSearchEngine,
+) -> None:
+    await _load(state, labels)
+    documents.add_label_counts_response({"keyword::Flood": 2})
+    response = test_client.get("/search/labels:taxonomy", params={"prune": "true"})
+    children = _nodes(response.json())["concept::Q1"]["children"]
+    assert [child["id"] for child in children] == ["keyword::Flood"]
+
+
 def test_an_unloaded_taxonomy_is_unavailable(test_client: TestClient) -> None:
     response = test_client.get("/search/labels:taxonomy")
     assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE

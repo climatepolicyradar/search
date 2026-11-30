@@ -59,12 +59,13 @@ class TaxonomyService:
         filters: Filter | None,
         patterns: list[str] | None,
         msm: float,
+        prune: bool = False,
     ) -> list[TaxonomyNode]:
         """Return the requested label subtrees, counted over the documents `query` and `filters` match."""
         selected = select(self.roots(), patterns)
         taxonomy_types = sorted({type for node in selected for type in node.types()})
         counts = await self._documents.label_counts(query, filters, taxonomy_types, msm)
-        return [node.response(counts) for node in selected]
+        return [response for node in selected if (response := node.response(counts, prune))]
 
     async def _refresh(self) -> None:
         with tracer.start_as_current_span("taxonomy.refresh") as span:
