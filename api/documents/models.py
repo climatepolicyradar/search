@@ -21,7 +21,7 @@ class Event(ByNameModel):
 class DocumentMetadata(ByNameModel):
     id: str
     type: Literal["collection", "principal", "document"]
-    title: str
+    title: str | None = None
     description: str | None = None
     slug: str | None = None
     status: str | None = None
