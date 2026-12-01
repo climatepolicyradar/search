@@ -1,8 +1,7 @@
 from fastapi.testclient import TestClient
 
 from api.documents.models import DocumentMetadata, LabelLink
-from api.documents.routes import GraphQuery
-from api.documents.schemas import CDNSource, Document, ExternalSource
+from api.documents.schemas import CDNSource, Document, ExternalSource, GraphQuery
 from api.models import ItemResponse
 from api.state import State
 from api.taxonomy.models import TaxonomyNode
@@ -110,6 +109,14 @@ def test_an_unknown_slug_is_a_404(test_client: TestClient) -> None:
     assert test_client.get("/search/documents/nope:graph").status_code == 404
 
 
+def test_an_include_path_longer_than_three_is_a_422(test_client: TestClient) -> None:
+    assert test_client.get("/search/documents/nope:graph?include=children.children.children.children").status_code == 422
+
+
+def test_an_include_path_with_parents_after_children_is_a_422(test_client: TestClient) -> None:
+    assert test_client.get("/search/documents/nope:graph?include=children.parents").status_code == 422
+
+
 def test_relations_are_null_unless_asked_for_and_empty_when_absent(
     document_metadata: StubDocumentMetadataStorage,
     test_client: TestClient,
@@ -175,8 +182,8 @@ def test_source_is_the_pdf_then_the_source_url_then_nothing(
     )
     sources = [_graph(test_client, slug, GraphQuery()).source for slug in ["pdf", "web", "none"]]
     assert sources == [
-        CDNSource(type="cdn", url="https://cdn/a.pdf"),
-        ExternalSource(type="external", url="https://source/b"),
+        CDNSource(url="https://cdn/a.pdf"),
+        ExternalSource(url="https://source/b"),
         None,
     ]
 

@@ -1,15 +1,12 @@
 from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Literal
 
 from api.documents import schemas
-from api.documents.models import DocumentMetadata
+from api.documents.models import Direction, DocumentMetadata
 from api.documents.storage import DocumentMetadataStorage
 from api.taxonomy.models import LabelNode, TaxonomyNode, select
 from api.taxonomy.service import TaxonomyService
-
-type Direction = Literal["parents", "children"]
 
 
 def _document_and_children(
@@ -50,39 +47,38 @@ def _datetime(epoch_seconds: int | None) -> datetime | None:
 
 def _source(row: DocumentMetadata) -> schemas.DocumentSource | None:
     if row.cdn_url is not None and row.content_type == "application/pdf":
-        return schemas.CDNSource(type="cdn", url=row.cdn_url)
+        return schemas.CDNSource(url=row.cdn_url)
     if row.source_url is not None:
-        return schemas.ExternalSource(type="external", url=row.source_url)
+        return schemas.ExternalSource(url=row.source_url)
     return None
 
 
 def _attributes(row: DocumentMetadata) -> schemas.DocumentAttributes | None:
-    if row.case_status is not None and row.provider_id is not None:
-        return schemas.LitigationCase(
-            type="litigation_case",
-            case_number=row.case_number,
-            provider_id=str(row.provider_id),
-            status=row.case_status,
-        )
-    if (
-        row.project_id is not None
-        and row.project_url is not None
-        and row.project_co_financing_usd is not None
-        and row.project_fund_spend_usd is not None
-    ):
-        return schemas.Project(
-            type="project",
-            id=row.project_id,
-            url=row.project_url,
-            co_financing_usd=row.project_co_financing_usd,
-            fund_spend_usd=row.project_fund_spend_usd,
-        )
-    if row.action_taken is not None:
-        return schemas.LitigationCaseDocument(
-            type="litigation_case_document",
-            action_taken=row.action_taken,
-        )
-    return None
+    match row:
+        case DocumentMetadata(case_status=str(status), provider_id=int(provider_id)):
+            return schemas.LitigationCase(
+                case_number=row.case_number,
+                provider_id=str(provider_id),
+                status=status,
+            )
+        case DocumentMetadata(
+            project_url=str(url),
+            project_id=str(project_id),
+            project_co_financing_usd=int(co_financing_usd),
+            project_fund_spend_usd=int(fund_spend_usd),
+        ):
+            return schemas.Project(
+                co_financing_usd=co_financing_usd,
+                fund_spend_usd=fund_spend_usd,
+                id=project_id,
+                url=url,
+            )
+        case DocumentMetadata(action_taken=str(action_taken)):
+            return schemas.LitigationCaseDocument(
+                action_taken=action_taken,
+            )
+        case _:
+            return None
 
 
 def _attribution(row: DocumentMetadata) -> schemas.Attribution | None:
@@ -108,13 +104,21 @@ class DocumentService:
     async def document(
         self,
         slug: str,
-        include: list[list[Direction]],
+        include: list[schemas.Path],
         taxonomy: list[str],
     ) -> schemas.Document | None:
         """Fetch a document with the relations its include paths reach, or None when it doesn't exist."""
         focus = await self._storage.document(slug)
         if focus is None:
             return None
+
+        if not include and not taxonomy:
+            return self._document(
+                row=focus,
+                paths=[],
+                rows_by_id={},
+                selected=None,
+            )
 
         selected = select(self._taxonomy.roots(), taxonomy) if taxonomy else None
         rows = await self._storage.graph(focus.root_ids)
@@ -130,7 +134,7 @@ class DocumentService:
         self,
         direction: Direction,
         row: DocumentMetadata,
-        paths: list[list[Direction]],
+        paths: list[schemas.Path],
         rows_by_id: dict[str, DocumentMetadata],
         selected: list[LabelNode] | None,
     ) -> list[schemas.Document] | None:
@@ -170,7 +174,7 @@ class DocumentService:
     def _document(
         self,
         row: DocumentMetadata,
-        paths: list[list[Direction]],
+        paths: list[schemas.Path],
         rows_by_id: dict[str, DocumentMetadata],
         selected: list[LabelNode] | None,
     ) -> schemas.Document:

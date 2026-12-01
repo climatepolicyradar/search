@@ -68,6 +68,6 @@ class VespaDocumentMetadataStorage:
                 "ranking.profile": "unranked",
                 "root_ids": root_ids,
                 "timeout": "5s",
-                "hits": 10_000,
+                "hits": 500,
             },
         )

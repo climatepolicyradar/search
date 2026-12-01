@@ -4,6 +4,8 @@ from pydantic import Field
 
 from search.engines.vespa_query.response import ByNameModel
 
+type Direction = Literal["parents", "children"]
+
 
 class LabelLink(ByNameModel):
     id: str

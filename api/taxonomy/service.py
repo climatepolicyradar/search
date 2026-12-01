@@ -52,24 +52,24 @@ class TaxonomyService:
         documents: DocumentSearchEngine,
     ) -> None:
         self._loaded: Loaded | None = None
-        self._labels = labels
         self._documents = documents
+        self._labels = labels
+
+    def _loaded_or_throw(self) -> Loaded:
+        if self._loaded is None:
+            raise TaxonomyNotLoadedError()
+        return self._loaded
 
     def roots(self) -> list[LabelNode]:
         """Return the roots of the current taxonomy forest."""
-        if self._loaded is None:
-            raise TaxonomyNotLoadedError()
-
-        age = datetime.now(UTC) - self._loaded.fetched_at
+        taxonomy = self._loaded_or_throw()
+        age = datetime.now(UTC) - taxonomy.fetched_at
         trace.get_current_span().set_attribute("taxonomy.age_seconds", age.total_seconds())
-        return self._loaded.roots
+        return taxonomy.roots
 
     def value(self, label_id: str) -> str | None:
         """Return a label's value, or None when the label is not in the current taxonomy."""
-        if self._loaded is None:
-            raise TaxonomyNotLoadedError()
-
-        return self._loaded.values.get(label_id)
+        return self._loaded_or_throw().values.get(label_id)
 
     async def nodes(
         self,
