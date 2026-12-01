@@ -158,10 +158,10 @@ class DocumentService:
             if related_id in rows_by_id
         ]
 
-    def _labels(self, row: DocumentMetadata) -> Iterator[schemas.Label]:
+    def _labels(self, row: DocumentMetadata) -> Iterator[schemas.MentionedLabel]:
         for label in row.labels:
             if node := self._taxonomy.node(label.id):
-                yield schemas.Label(
+                yield schemas.MentionedLabel(
                     id=label.id,
                     type=node.type,
                     value=node.value,
