@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import HttpUrl
 
+from api.documents.routes import router as documents_router
 from api.download import Column, fetch_csv
 from api.filters import DocumentsFilterDep, LabelsFilterDep, PassagesFilterDep
 from api.geographies_taxonomy import geographies_taxonomy
@@ -46,6 +47,7 @@ router = APIRouter(prefix="/search")
 router.include_router(health_router)
 router.include_router(taxonomy_router)
 router.include_router(sitemap_router)
+router.include_router(documents_router)
 
 LLMS_TXT_PATH = Path(__file__).parent / "llms.txt"
 
