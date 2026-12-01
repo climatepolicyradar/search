@@ -128,6 +128,9 @@ class Label(BaseModel):
     type: str
     value: str
     relationship: str
+
+
+class MentionedLabel(Label):
     mention_count: int | None
 
 
@@ -155,7 +158,7 @@ class Document(BaseModel):
     variant: str | None
     attributes: DocumentAttributes | None
     attribution: Attribution | None
-    labels: list[Label]
+    labels: list[MentionedLabel]
     taxonomy: list[TaxonomyNode] | None
     events: list[Event]
     parents: list[Document] | None

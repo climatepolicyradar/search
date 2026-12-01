@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
 
 CURRENCY_SYMBOL_REPLACEMENTS = {
     "$": "dollar",
@@ -42,19 +43,25 @@ def _strip_quotes(query: str) -> str:
 _QUOTED_PHRASE = re.compile(r'"([^"]*)"|"([^"]+)$')
 
 
-def _parse_query(query: str) -> tuple[str, list[str]]:
+@dataclass(frozen=True)
+class ParsedQuery:
+    free_text: str
+    phrases: list[str]
+
+
+def _parse_query(query: str | None) -> ParsedQuery:
     """
-    Split a raw query into (free_text, exact_phrases).
+    Split a raw query into free text and exact phrases. No query parses as neither.
 
     Every `"quoted span"` - and an unclosed trailing quote - becomes one phrase.
     Text outside quotes is returned as free_text, to drive userQuery().
     A phrase with no alphanumerics (e.g. '"---"') is dropped: the analyzer yields no
     tokens and Vespa rejects an empty phrase.
 
-        'UK "climate act"'      -> ("UK", ["climate act"])
-        '"net zero" "by 2050"'  -> ("", ["net zero", "by 2050"])
-        '"climate act'          -> ("", ["climate act"])
-        'climate change'        -> ("climate change", [])
+        'UK "climate act"'      -> free_text "UK", phrases ["climate act"]
+        '"net zero" "by 2050"'  -> free_text "", phrases ["net zero", "by 2050"]
+        '"climate act'          -> free_text "", phrases ["climate act"]
+        'climate change'        -> free_text "climate change", phrases []
     """
     phrases: list[str] = []
 
@@ -65,8 +72,8 @@ def _parse_query(query: str) -> tuple[str, list[str]]:
             phrases.append(phrase)
         return " "
 
-    free_text = re.sub(r"\s+", " ", _QUOTED_PHRASE.sub(_collect, query)).strip()
-    return free_text, phrases
+    free_text = re.sub(r"\s+", " ", _QUOTED_PHRASE.sub(_collect, query or "")).strip()
+    return ParsedQuery(free_text=free_text, phrases=phrases)
 
 
 # Geography aliases, mapping what a user types to the canonical name carried by

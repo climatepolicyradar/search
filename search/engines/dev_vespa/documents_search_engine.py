@@ -352,7 +352,9 @@ class DevVespaDocumentSearchEngine(DevVespaInstanceAddIn, SearchEngine[Document]
         order_by: list[OrderBy],
         msm: float | None = None,
     ) -> DocumentQuery:
-        free_text, phrases = _parse_query(query) if query else ("", [])
+        parsed = _parse_query(query)
+        free_text = parsed.free_text
+        phrases = parsed.phrases
 
         where = "true"
         if free_text:

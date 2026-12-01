@@ -12,6 +12,8 @@ from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 
 from api.documents.service import DocumentService
 from api.documents.storage import DocumentMetadataStorage, VespaDocumentMetadataStorage
+from api.search.service import SearchService
+from api.search.storage import DocumentSearchStorage, VespaDocumentSearchStorage
 from api.settings import settings
 from api.sitemap.storage import SitemapStorage
 from api.taxonomy.service import TaxonomyService
@@ -32,6 +34,8 @@ class State:
     sitemap: SitemapStorage
     document_metadata: DocumentMetadataStorage
     document_service: DocumentService
+    document_search: DocumentSearchStorage
+    search_service: SearchService
 
     @classmethod
     @asynccontextmanager
@@ -74,6 +78,16 @@ class State:
                 taxonomy=taxonomy,
             )
 
+            document_search = VespaDocumentSearchStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            search_service = SearchService(
+                storage=document_search,
+                taxonomy=taxonomy,
+            )
+
             state = cls(
                 httpx=client,
                 labels=labels,
@@ -82,6 +96,8 @@ class State:
                 sitemap=sitemap,
                 document_metadata=document_metadata,
                 document_service=document_service,
+                document_search=document_search,
+                search_service=search_service,
             )
 
             async with state.taxonomy.run():

@@ -21,6 +21,7 @@ from api.observability.src.api import (
     TelemetryConfig,
 )
 from api.routers import router
+from api.search.storage import UnsupportedFilter
 from api.search_metrics import SearchMetrics
 from api.settings import settings
 from api.state import State
@@ -133,6 +134,20 @@ async def handle_base_url_required(request: Request, _exc: BaseUrlRequired) -> J
     return JSONResponse(
         status_code=HTTPStatus.BAD_REQUEST,
         content={"detail": "base_url is required when requesting URL or BUNDLE_URL."},
+    )
+
+
+async def handle_unsupported_filter(request: Request, exc: UnsupportedFilter) -> JSONResponse:
+    """Reject a search filtering on a field the candidate_search_result schema can't filter on."""
+    logger.warning(
+        "Rejected: unsupported filter field=%r method=%s path=%s",
+        exc.field,
+        request.method,
+        request.url.path,
+    )
+    return JSONResponse(
+        status_code=HTTPStatus.BAD_REQUEST,
+        content={"detail": f"Filtering on {exc.field!r} is not supported."},
     )
 
 
@@ -319,6 +334,7 @@ def create_app(lifespan: Lifespan[FastAPI]) -> FastAPI:
     )
     app.exception_handler(VespaError)(handle_vespa_error)
     app.exception_handler(BaseUrlRequired)(handle_base_url_required)
+    app.exception_handler(UnsupportedFilter)(handle_unsupported_filter)
     app.exception_handler(TaxonomyNotLoadedError)(handle_taxonomy_not_loaded)
     app.middleware("http")(log_request_lifecycle)
     app.middleware("http")(serve_mcp_without_trailing_slash)
