@@ -31,18 +31,18 @@ class TaxonomyNotLoadedError(Exception):
 @dataclass
 class Loaded:
     roots: list[LabelNode]
-    values: dict[str, str]
+    nodes: dict[str, LabelNode]
     fetched_at: datetime
 
 
-def _values(roots: list[LabelNode]) -> dict[str, str]:
-    values: dict[str, str] = {}
+def _nodes(roots: list[LabelNode]) -> dict[str, LabelNode]:
+    nodes: dict[str, LabelNode] = {}
     pending = list(roots)
     while pending:
         node = pending.pop()
-        values[node.id] = node.value
+        nodes[node.id] = node
         pending.extend(node.children)
-    return values
+    return nodes
 
 
 class TaxonomyService:
@@ -67,9 +67,9 @@ class TaxonomyService:
         trace.get_current_span().set_attribute("taxonomy.age_seconds", age.total_seconds())
         return taxonomy.roots
 
-    def value(self, label_id: str) -> str | None:
-        """Return a label's value, or None when the label is not in the current taxonomy."""
-        return self._loaded_or_throw().values.get(label_id)
+    def node(self, label_id: str) -> LabelNode | None:
+        """Return a label's node, or None when the label is not in the current taxonomy."""
+        return self._loaded_or_throw().nodes.get(label_id)
 
     async def nodes(
         self,
@@ -91,7 +91,7 @@ class TaxonomyService:
             roots = tree(merge(taxonomy, fetched))
             loaded = Loaded(
                 roots=roots,
-                values=_values(roots),
+                nodes=_nodes(roots),
                 fetched_at=datetime.now(UTC),
             )
             self._loaded = loaded

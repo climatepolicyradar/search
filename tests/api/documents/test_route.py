@@ -56,6 +56,7 @@ def _family(storage: StubDocumentMetadataStorage, document_labels: list[LabelLin
         DocumentMetadata(
             id="collection",
             type="collection",
+            title="collection",
             slug="collection",
             root_ids=["collection"],
             child_ids=["principal"],
@@ -63,6 +64,7 @@ def _family(storage: StubDocumentMetadataStorage, document_labels: list[LabelLin
         DocumentMetadata(
             id="principal",
             type="principal",
+            title="principal",
             slug="principal",
             root_ids=["collection"],
             parent_ids=["collection"],
@@ -71,6 +73,7 @@ def _family(storage: StubDocumentMetadataStorage, document_labels: list[LabelLin
         DocumentMetadata(
             id="document_1",
             type="document",
+            title="document_1",
             slug="document_1",
             root_ids=["collection"],
             parent_ids=["principal"],
@@ -79,6 +82,7 @@ def _family(storage: StubDocumentMetadataStorage, document_labels: list[LabelLin
         DocumentMetadata(
             id="document_2",
             type="document",
+            title="document_2",
             slug="document_2",
             root_ids=["collection"],
             parent_ids=["principal"],
@@ -160,6 +164,7 @@ def test_source_is_the_cdn_copy_then_the_source_url_then_nothing(
         DocumentMetadata(
             id="pdf",
             type="document",
+            title="pdf",
             slug="pdf",
             root_ids=["pdf"],
             cdn_url="https://cdn/a.pdf",
@@ -169,6 +174,7 @@ def test_source_is_the_cdn_copy_then_the_source_url_then_nothing(
         DocumentMetadata(
             id="converted",
             type="document",
+            title="converted",
             slug="converted",
             root_ids=["converted"],
             cdn_url="https://cdn/c.pdf",
@@ -178,6 +184,7 @@ def test_source_is_the_cdn_copy_then_the_source_url_then_nothing(
         DocumentMetadata(
             id="web",
             type="document",
+            title="web",
             slug="web",
             root_ids=["web"],
             source_url="https://source/b",
@@ -185,6 +192,7 @@ def test_source_is_the_cdn_copy_then_the_source_url_then_nothing(
         DocumentMetadata(
             id="none",
             type="document",
+            title="none",
             slug="none",
             root_ids=["none"],
         ),
@@ -209,6 +217,7 @@ async def test_a_child_with_no_row_is_skipped(
         DocumentMetadata(
             id="principal",
             type="principal",
+            title="principal",
             slug="principal",
             root_ids=["principal"],
             child_ids=["document_1", "created_document"],
@@ -216,6 +225,7 @@ async def test_a_child_with_no_row_is_skipped(
         DocumentMetadata(
             id="document_1",
             type="document",
+            title="document_1",
             slug="document_1",
             root_ids=["principal"],
             labels=[CHILD_CONCEPT_LINK],
@@ -264,6 +274,7 @@ async def test_a_label_repeated_on_one_document_counts_once(
         DocumentMetadata(
             id="document_1",
             type="document",
+            title="document_1",
             slug="document_1",
             root_ids=["document_1"],
             labels=[CHILD_CONCEPT_LINK, CHILD_CONCEPT_LINK],
@@ -284,6 +295,7 @@ async def test_a_cycle_is_rolled_up_once(
         DocumentMetadata(
             id="principal",
             type="principal",
+            title="principal",
             slug="principal",
             root_ids=["principal"],
             child_ids=["document_1"],
@@ -291,6 +303,7 @@ async def test_a_cycle_is_rolled_up_once(
         DocumentMetadata(
             id="document_1",
             type="document",
+            title="document_1",
             slug="document_1",
             root_ids=["principal"],
             child_ids=["principal"],
@@ -299,3 +312,16 @@ async def test_a_cycle_is_rolled_up_once(
     )
     document = _graph(test_client, "principal", GraphQuery(taxonomy=CONCEPTS))
     assert _counts(document.taxonomy)["concept::Q2"] == 1
+
+
+async def test_labels_take_their_type_and_value_from_the_taxonomy_and_unknown_ones_are_dropped(
+    document_metadata: StubDocumentMetadataStorage,
+    labels: StubLabelSearchEngine,
+    state: State,
+    test_client: TestClient,
+) -> None:
+    await _load(state, labels)
+    unknown = LabelLink(id="concept::Q404", relationship="concept", mention_count=None)
+    _family(document_metadata, document_labels=[CHILD_CONCEPT_LINK, unknown])
+    document = _graph(test_client, "document_1", GraphQuery(include=[], taxonomy=[]))
+    assert [(label.id, label.type, label.value) for label in document.labels] == [("concept::Q2", "concept", "Flooding")]

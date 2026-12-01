@@ -125,7 +125,8 @@ DocumentAttributes = Annotated[
 
 class Label(BaseModel):
     id: str
-    value: str | None
+    type: str
+    value: str
     relationship: str
     mention_count: int | None
 
@@ -145,7 +146,7 @@ class Attribution(BaseModel):
 class Document(BaseModel):
     id: str
     type: Literal["collection", "principal", "document"]
-    title: str | None
+    title: str
     description: str | None
     slug: str | None
     published_date: datetime | None
