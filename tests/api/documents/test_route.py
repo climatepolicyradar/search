@@ -152,7 +152,7 @@ def test_grandchildren_are_reached_through_children(
     assert _ids(document.children[0].children) == ["document_1", "document_2"]
 
 
-def test_source_is_the_pdf_then_the_source_url_then_nothing(
+def test_source_is_the_cdn_copy_then_the_source_url_then_nothing(
     document_metadata: StubDocumentMetadataStorage,
     test_client: TestClient,
 ) -> None:
@@ -165,6 +165,15 @@ def test_source_is_the_pdf_then_the_source_url_then_nothing(
             cdn_url="https://cdn/a.pdf",
             content_type="application/pdf",
             source_url="https://source/a",
+        ),
+        DocumentMetadata(
+            id="converted",
+            type="document",
+            slug="converted",
+            root_ids=["converted"],
+            cdn_url="https://cdn/c.pdf",
+            content_type="text/html",
+            source_url="https://source/c",
         ),
         DocumentMetadata(
             id="web",
@@ -180,10 +189,11 @@ def test_source_is_the_pdf_then_the_source_url_then_nothing(
             root_ids=["none"],
         ),
     )
-    sources = [_graph(test_client, slug, GraphQuery()).source for slug in ["pdf", "web", "none"]]
+    sources = [_graph(test_client, slug, GraphQuery()).source for slug in ["pdf", "converted", "web", "none"]]
     assert sources == [
-        CDNSource(url="https://cdn/a.pdf"),
-        ExternalSource(url="https://source/b"),
+        CDNSource(url="https://cdn/a.pdf", source=ExternalSource(url="https://source/a", content_type="application/pdf")),
+        CDNSource(url="https://cdn/c.pdf", source=ExternalSource(url="https://source/c", content_type="text/html")),
+        ExternalSource(url="https://source/b", content_type=None),
         None,
     ]
 

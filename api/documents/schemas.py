@@ -79,13 +79,15 @@ class Tagged(BaseModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
-class CDNSource(Tagged):
-    type: Literal["cdn"] = "cdn"
+class ExternalSource(Tagged):
+    type: Literal["external"] = "external"
+    content_type: str | None
     url: str
 
 
-class ExternalSource(Tagged):
-    type: Literal["external"] = "external"
+class CDNSource(Tagged):
+    type: Literal["cdn"] = "cdn"
+    source: ExternalSource
     url: str
 
 
