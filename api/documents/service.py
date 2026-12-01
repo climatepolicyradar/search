@@ -46,11 +46,14 @@ def _datetime(epoch_seconds: int | None) -> datetime | None:
 
 
 def _source(row: DocumentMetadata) -> schemas.DocumentSource | None:
-    if row.cdn_url is not None and row.content_type == "application/pdf":
-        return schemas.CDNSource(url=row.cdn_url)
-    if row.source_url is not None:
-        return schemas.ExternalSource(url=row.source_url)
-    return None
+    match row:
+        case DocumentMetadata(cdn_url=str(cdn_url), source_url=str(source_url)):
+            source = schemas.ExternalSource(url=source_url, content_type=row.content_type)
+            return schemas.CDNSource(url=cdn_url, source=source)
+        case DocumentMetadata(source_url=str(source_url)):
+            return schemas.ExternalSource(url=source_url, content_type=row.content_type)
+        case _:
+            return None
 
 
 def _attributes(row: DocumentMetadata) -> schemas.DocumentAttributes | None:
