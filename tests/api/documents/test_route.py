@@ -301,7 +301,7 @@ async def test_a_cycle_is_rolled_up_once(
     assert _counts(document.taxonomy)["concept::Q2"] == 1
 
 
-async def test_labels_take_their_type_and_value_from_the_taxonomy(
+async def test_labels_take_their_type_and_value_from_the_taxonomy_and_unknown_ones_are_dropped(
     document_metadata: StubDocumentMetadataStorage,
     labels: StubLabelSearchEngine,
     state: State,
@@ -311,7 +311,4 @@ async def test_labels_take_their_type_and_value_from_the_taxonomy(
     unknown = LabelLink(id="concept::Q404", relationship="concept", mention_count=None)
     _family(document_metadata, document_labels=[CHILD_CONCEPT_LINK, unknown])
     document = _graph(test_client, "document_1", GraphQuery(include=[], taxonomy=[]))
-    assert [(label.id, label.type, label.value) for label in document.labels] == [
-        ("concept::Q2", "concept", "Flooding"),
-        ("concept::Q404", None, None),
-    ]
+    assert [(label.id, label.type, label.value) for label in document.labels] == [("concept::Q2", "concept", "Flooding")]

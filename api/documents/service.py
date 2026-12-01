@@ -160,14 +160,17 @@ class DocumentService:
 
     def _labels(self, row: DocumentMetadata) -> Iterator[schemas.Label]:
         for label in row.labels:
-            node = self._taxonomy.node(label.id)
-            yield schemas.Label(
-                id=label.id,
-                type=node.type if node else None,
-                value=node.value if node else None,
-                relationship=label.relationship,
-                mention_count=label.mention_count,
-            )
+            match self._taxonomy.node(label.id):
+                case None:
+                    continue
+                case node:
+                    yield schemas.Label(
+                        id=label.id,
+                        type=node.type,
+                        value=node.value,
+                        relationship=label.relationship,
+                        mention_count=label.mention_count,
+                    )
 
     def _events(self, row: DocumentMetadata) -> Iterator[schemas.Event]:
         for event in row.events:

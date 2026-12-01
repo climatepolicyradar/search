@@ -125,8 +125,8 @@ DocumentAttributes = Annotated[
 
 class Label(BaseModel):
     id: str
-    type: str | None
-    value: str | None
+    type: str
+    value: str
     relationship: str
     mention_count: int | None
 
