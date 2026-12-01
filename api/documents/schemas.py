@@ -146,7 +146,7 @@ class Attribution(BaseModel):
 class Document(BaseModel):
     id: str
     type: Literal["collection", "principal", "document"]
-    title: str
+    title: str | None
     description: str | None
     slug: str | None
     published_date: datetime | None
