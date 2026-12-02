@@ -3,20 +3,19 @@ from prefect.runtime import deployment, flow_run
 from prefect import flow
 from vespa_feeder.slack_notify import SlackNotify
 from vespa_feeder.stream.metrics import MetricsSink
+from vespa_feeder.stream.operations import to_operation
 from vespa_feeder.stream.progress import parse_stats
 from vespa_feeder.stream.s3 import S3Source
-from vespa_feeder.stream.stream import RUN_TIMEOUT_SECONDS
+from vespa_feeder.stream.stream import RUN_TIMEOUT_SECONDS, skip_failures
 from vespa_feeder.stream.vespa import VespaFeed, only_if_changed
 from vespa_feeder.telemetry import force_flush, shutdown, tracer
 
 
 def feed_labels(feed: VespaFeed, metrics: MetricsSink) -> None:
     """Feed the latest labels export into Vespa."""
-    # Each row of the export is already a Vespa update operation
-    # (`update`/`create`/`fields`), including the label -> label relationships,
-    # so no transform is needed. Exported by `fusion_run` in the data-lake repo.
+    # Exported by `fusion_run` in the data-lake repo.
     source = S3Source(bucket="cpr-production-data-lake-fusion", prefix="vespa/vespa_labels/")
-    updates = source.chain(only_if_changed)
+    updates = source.chain(skip_failures(to_operation("labels"))).chain(only_if_changed)
     updates.chain(feed.feed).chain(parse_stats).run(metrics.drain)
 
 

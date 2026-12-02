@@ -1,4 +1,3 @@
-from typing import Any
 
 from prefect.runtime import deployment, flow_run
 
@@ -12,6 +11,7 @@ from vespa_feeder.passages.derived_data import (
 )
 from vespa_feeder.slack_notify import SlackNotify
 from vespa_feeder.stream.metrics import MetricsSink
+from vespa_feeder.stream.operations import Operation, Update, is_update, to_operation
 from vespa_feeder.stream.progress import parse_stats
 from vespa_feeder.stream.s3 import S3Source
 from vespa_feeder.stream.stream import RUN_TIMEOUT_SECONDS, skip_failures
@@ -19,12 +19,14 @@ from vespa_feeder.stream.vespa import VespaFeed, only_if_changed
 from vespa_feeder.telemetry import force_flush, shutdown, tracer
 
 
-def passage_update(row: dict[str, Any]) -> dict[str, Any]:
-    """Turn a `fusion.published.vespa_passages` row into a Vespa update."""
-    return _derive_passage_type_flags(row["vespa_update"])
+def with_type_flags(operation: Operation) -> Operation:
+    """Add the derived type flags to an update; anything else passes through."""
+    if not is_update(operation):
+        return operation
+    return _derive_passage_type_flags(operation)
 
 
-def _derive_passage_type_flags(record: dict[str, Any]) -> dict[str, Any]:
+def _derive_passage_type_flags(record: Update) -> Update:
     """
     Set the `looks_like_*` bools and `is_page_header_or_footer`.
 
@@ -65,7 +67,8 @@ def feed_passages(feed: VespaFeed, metrics: MetricsSink) -> None:
         bucket="cpr-production-data-lake-fusion",
         prefix="vespa/vespa_passages/",
     )
-    updates = source.chain(skip_failures(passage_update)).chain(only_if_changed)
+    operations = source.chain(skip_failures(to_operation("passages")))
+    updates = operations.chain(skip_failures(with_type_flags)).chain(only_if_changed)
     updates.chain(feed.feed).chain(parse_stats).run(metrics.drain)
 
 
