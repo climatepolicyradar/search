@@ -455,7 +455,7 @@
         </config>
         <documents>
             <document type="documents" mode="index" global="true" />
-            <document type="passages" mode="index" global="true" />
+            <document type="passages" mode="index" global="false" />
             <document type="labels" mode="index" global="true" />
             <document type="document_metadata" mode="index" global="true" />
         </documents>

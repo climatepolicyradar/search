@@ -5,4 +5,5 @@
     <allow until="2026-11-12">indexing-change</allow>
     <allow until="2026-09-10">content-cluster-removal</allow>
     <allow until="2026-09-10">field-type-change</allow>
+    <allow until="2026-12-09">global-document-change</allow>
 </validation-overrides>
