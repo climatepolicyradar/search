@@ -1,10 +1,9 @@
-from typing import Any
-
 from prefect.runtime import deployment, flow_run
 
 from prefect import flow
 from vespa_feeder.slack_notify import SlackNotify
 from vespa_feeder.stream.metrics import MetricsSink
+from vespa_feeder.stream.operations import Operation, is_update, to_operation
 from vespa_feeder.stream.progress import parse_stats
 from vespa_feeder.stream.s3 import S3Source
 from vespa_feeder.stream.stream import RUN_TIMEOUT_SECONDS, skip_failures
@@ -12,38 +11,19 @@ from vespa_feeder.stream.vespa import VespaFeed, only_if_changed
 from vespa_feeder.telemetry import force_flush, shutdown, tracer
 
 
-def document_update(row: dict[str, Any]) -> dict[str, Any]:
-    """
-    Turn a `fusion.published.vespa_documents` row into a Vespa update.
-
-    A Fusion row is one flat object keyed by the Vespa field names, unlike the
-    legacy export whose rows are already `{update, create, fields}`. Fusion
-    owns every value, including the derived ones (`principal_id`,
-    `collection_id`, the hoisted attributes, `attributes_created_at` and
-    `distinct_concept_ids`), so each column is assigned as-is to the field of
-    the same name. The one exception is `version`, which is always null
-    upstream and not fed.
-    """
-    document_id = row.get("id")
-    if not document_id:
-        raise ValueError(f"Fusion document row has no id: columns={sorted(row)}")
-
-    return {
-        "update": f"id:documents:documents::{document_id}",
-        "create": True,
-        "fields": {
-            column: {"assign": value}
-            for column, value in row.items()
-            if column != "version"
-        },
-    }
+def without_version(operation: Operation) -> Operation:
+    """Drop `version`, which is always null upstream and not fed."""
+    if is_update(operation):
+        operation["fields"].pop("version", None)
+    return operation
 
 
 def feed_documents(feed: VespaFeed, metrics: MetricsSink) -> None:
     """Feed the latest documents export into Vespa."""
     # Exported by `fusion_run` in the data-lake repo.
     source = S3Source(bucket="cpr-production-data-lake-fusion", prefix="vespa/vespa_documents/")
-    updates = source.chain(skip_failures(document_update)).chain(only_if_changed)
+    operations = source.chain(skip_failures(to_operation("documents")))
+    updates = operations.chain(skip_failures(without_version)).chain(only_if_changed)
     updates.chain(feed.feed).chain(parse_stats).run(metrics.drain)
 
 

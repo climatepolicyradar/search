@@ -1,7 +1,13 @@
 from typing import Any
 
 import pytest
-from vespa_feeder.document_metadata.flow import document_metadata_update
+from vespa_feeder.stream.operations import Update, is_update, to_operation
+
+
+def document_metadata_update(row: dict[str, Any]) -> Update:
+    operation = to_operation("document_metadata")(row)
+    assert is_update(operation)
+    return operation
 
 
 def _row(**overrides: Any) -> dict[str, Any]:
@@ -40,7 +46,7 @@ def test_row_becomes_a_vespa_update_that_creates_the_document() -> None:
     record = document_metadata_update(_row())
 
     assert record["update"] == "id:document_metadata:document_metadata::Sabin.family.6777.0"
-    assert record["create"] is True
+    assert record.get("create") is True
 
 
 def test_each_column_is_assigned_as_is_to_the_field_of_the_same_name() -> None:

@@ -2,11 +2,14 @@
 
 from typing import Any
 
-from vespa_feeder.passages.flow import passage_update
+from vespa_feeder.passages.flow import with_type_flags
+from vespa_feeder.stream.operations import Remove, Update, is_update, to_operation
 
 
-def _feed(record: dict[str, Any]) -> dict[str, Any]:
-    return passage_update({"id": "passage-0", "vespa_update": record})
+def _feed(record: dict[str, Any]) -> Update:
+    operation = with_type_flags(to_operation("passages")({"update": "id:passages:passages::doc-0::0", **record}))
+    assert is_update(operation)
+    return operation
 
 
 def test_passages_flow_feeds_the_upstream_update_as_is() -> None:
@@ -20,7 +23,7 @@ def test_passages_flow_feeds_the_upstream_update_as_is() -> None:
     update = {"update": "id:passages:passages::doc-0::0", "create": True, "fields": dict(fields)}
     record = _feed(update)
 
-    assert (record["update"], record["create"]) == ("id:passages:passages::doc-0::0", True)
+    assert (record["update"], record.get("create")) == ("id:passages:passages::doc-0::0", True)
     assert {name: record["fields"][name] for name in fields} == fields
 
 
@@ -133,3 +136,9 @@ def test_passages_flow_handles_a_record_with_no_pages() -> None:
     )
 
     assert record["fields"]["looks_like_table_of_contents"] == {"assign": False}
+
+
+def test_remove_gets_no_type_flags() -> None:
+    remove: Remove = {"remove": "id:passages:passages::doc-0::0"}
+
+    assert with_type_flags(remove) == remove
