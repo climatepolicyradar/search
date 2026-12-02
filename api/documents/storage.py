@@ -45,7 +45,7 @@ class VespaDocumentMetadataStorage:
         documents = await self._query(
             request_context="document_metadata.document",
             request_body={
-                "yql": 'select * from document_metadata where slug in (@slugs) and !(status contains "created")',
+                "yql": 'select * from document_metadata where slug in (@slugs) and !(type contains "document" and status contains "created")',
                 "presentation.summary": "search",
                 "ranking.profile": "unranked",
                 "timeout": "5s",
@@ -62,7 +62,7 @@ class VespaDocumentMetadataStorage:
             request_body={
                 "yql": (
                     "select * from document_metadata "
-                    'where root_ids in (@root_ids) and !(status contains "created")'
+                    'where root_ids in (@root_ids) and !(type contains "document" and status contains "created")'
                 ),
                 "presentation.summary": "search",
                 "ranking.profile": "unranked",

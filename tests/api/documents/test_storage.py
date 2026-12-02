@@ -1,0 +1,37 @@
+import httpx2
+import pytest
+
+from api.documents.storage import VespaDocumentMetadataStorage
+from tests.http import MockHandler
+from tests.state import TEST_SETTINGS
+
+HIDES_CREATED_DOCUMENTS = '!(type contains "document" and status contains "created")'
+
+
+def _hits() -> dict[str, object]:
+    return {"root": {"children": []}}
+
+
+@pytest.fixture
+def storage(http_client: httpx2.AsyncClient) -> VespaDocumentMetadataStorage:
+    return VespaDocumentMetadataStorage(settings=TEST_SETTINGS, httpx=http_client)
+
+# We're doing this to match the behaviour of the deprecated data-in API
+# If we hide non-published docs globally the latest feed on CCC has 404s
+
+async def test_document_hides_created_documents_but_not_created_principals(
+    storage: VespaDocumentMetadataStorage,
+    handler: MockHandler,
+) -> None:
+    handler.add_response(_hits())
+    await storage.document(slug="a-slug")
+    assert HIDES_CREATED_DOCUMENTS in handler.last_json()["yql"]
+
+
+async def test_graph_hides_created_documents_but_not_created_principals(
+    storage: VespaDocumentMetadataStorage,
+    handler: MockHandler,
+) -> None:
+    handler.add_response(_hits())
+    await storage.graph(root_ids=["a-root"])
+    assert HIDES_CREATED_DOCUMENTS in handler.last_json()["yql"]
