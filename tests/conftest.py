@@ -23,6 +23,9 @@ from search import Primitive
 from search.engines.vespa_query.client import Settings
 from search.identifiers import generate_id
 from search.testcase import RecallTestCase
+from tests.api.documents.storage import (
+    StubDocumentMetadataStorage,
+)
 from tests.common_strategies import (
     document_strategy,
     label_strategy,
@@ -89,6 +92,12 @@ def labels(state: State) -> StubLabelSearchEngine:
 def documents(state: State) -> StubDocumentSearchEngine:
     """The document engine behind the taxonomy, as the stub it is under test."""
     return cast(StubDocumentSearchEngine, state.documents)
+
+
+@pytest.fixture(scope="function")
+def document_metadata(state: State) -> StubDocumentMetadataStorage:
+    """The storage behind the document graph, as the stub it is under test."""
+    return cast(StubDocumentMetadataStorage, state.document_metadata)
 
 
 @pytest.fixture(scope="function")

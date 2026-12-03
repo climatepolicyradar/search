@@ -453,10 +453,11 @@
                 </item>
             </override>
         </config>
-        <documents>
+        <documents garbage-collection="true">
             <document type="documents" mode="index" global="true" />
-            <document type="passages" mode="index" global="true" />
+            <document type="passages" mode="index" global="false" selection="passages.parent_id != null" />
             <document type="labels" mode="index" global="true" />
+            <document type="document_metadata" mode="index" global="true" />
         </documents>
 
         <nodes deploy:instance="search-production" count="4">

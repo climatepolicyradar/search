@@ -131,15 +131,26 @@ class LabelNode:
         ]
 
 
-    def response(self, counts: dict[str, int]) -> TaxonomyNode:
-        """Convert this subtree to the API response model, counted from `counts`."""
+    def response(self, counts: dict[str, int], prune: bool = False) -> TaxonomyNode | None:
+        """
+        Convert this subtree to the API response model, counted from `counts`.
+
+        With `prune`, subtrees with no documents in them are left out, and None
+        is returned if that is the whole subtree.
+        """
+        count = counts.get(self.id, 0)
+        children = [response for child in self.children if (response := child.response(counts, prune))]
+
+        if prune and count == 0 and not children:
+            return None
+
         return TaxonomyNode(
             id=self.id,
             type=self.type,
             value=self.value,
-            count=counts.get(self.id, 0),
+            count=count,
             alternative_labels=self.alternative_labels,
-            children=[child.response(counts) for child in self.children],
+            children=children,
             description=self.description,
         )
 

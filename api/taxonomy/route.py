@@ -33,6 +33,7 @@ async def read_taxonomy(
     ),
     query: str | None = Query(None, description="What are you looking for?"),
     msm: MsmQuery = _DEFAULT_MSM,
+    prune: bool = Query(False, description="Drop nodes with no documents beneath them."),
 ) -> ItemResponse[list[TaxonomyNode]]:
     """Lists the label trees matching the given patterns, with document counts."""
     span = trace.get_current_span()
@@ -50,5 +51,6 @@ async def read_taxonomy(
             filters=filters,
             query=query,
             msm=msm,
+            prune=prune,
         )
     )

@@ -21,13 +21,13 @@ from typing import Any, Literal
 import httpx2
 import pytest
 import requests as req
-from cpr_contracts import Document, DocumentLabelRelationship, Label
 from polyfactory.factories.pydantic_factory import ModelFactory
 from pydantic import AnyHttpUrl
 from vespa.application import Vespa
 from vespa.deployment import VespaDocker
 
 from search.bolding import bolding_to_labels
+from search.data_in_models import Document, Label, LabelRelationship
 from search.engines import OrderBy, Pagination, VespaError
 from search.engines.dev_vespa import (
     AttributesCondition,
@@ -48,11 +48,11 @@ _TEST_SETTINGS = Settings(
 )
 
 
-class DocumentLabelRelationshipFactory(ModelFactory[DocumentLabelRelationship]):
+class LabelRelationshipFactory(ModelFactory[LabelRelationship]):
     @classmethod
     def build(
         cls, factory_use_construct: bool = False, **kwargs: Any
-    ) -> DocumentLabelRelationship:
+    ) -> LabelRelationship:
         kwargs.setdefault("timestamp", None)
         return super().build(factory_use_construct=factory_use_construct, **kwargs)
 
@@ -62,7 +62,7 @@ class DocumentFactory(ModelFactory[Document]):
     def build(cls, factory_use_construct: bool = False, **kwargs: Any) -> Document:
         if "labels" not in kwargs:
             kwargs["labels"] = [
-                DocumentLabelRelationshipFactory.build(
+                LabelRelationshipFactory.build(
                     factory_use_construct=factory_use_construct
                 )
             ]
@@ -186,8 +186,8 @@ async def _ids(
     return {doc.id for doc in docs.results}
 
 
-def _principal_label() -> DocumentLabelRelationship:
-    return DocumentLabelRelationship(
+def _principal_label() -> LabelRelationship:
+    return LabelRelationship(
         type="status",
         value=Label(
             id="status::Principal", type="status", value="Principal", labels=[]
@@ -1144,7 +1144,6 @@ def _feed_concept_counts(
                             "type": "concept",
                             "value": concept_id.removeprefix("concept::"),
                             "count": count,
-                            "passages_id": "test",
                         }
                         for concept_id, count in counts.items()
                     ]

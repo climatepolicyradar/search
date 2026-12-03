@@ -31,7 +31,18 @@ class TaxonomyNotLoadedError(Exception):
 @dataclass
 class Loaded:
     roots: list[LabelNode]
+    nodes: dict[str, LabelNode]
     fetched_at: datetime
+
+
+def _nodes(roots: list[LabelNode]) -> dict[str, LabelNode]:
+    nodes: dict[str, LabelNode] = {}
+    pending = list(roots)
+    while pending:
+        node = pending.pop()
+        nodes[node.id] = node
+        pending.extend(node.children)
+    return nodes
 
 
 class TaxonomyService:
@@ -41,17 +52,24 @@ class TaxonomyService:
         documents: DocumentSearchEngine,
     ) -> None:
         self._loaded: Loaded | None = None
-        self._labels = labels
         self._documents = documents
+        self._labels = labels
+
+    def _loaded_or_throw(self) -> Loaded:
+        if self._loaded is None:
+            raise TaxonomyNotLoadedError()
+        return self._loaded
 
     def roots(self) -> list[LabelNode]:
         """Return the roots of the current taxonomy forest."""
-        if self._loaded is None:
-            raise TaxonomyNotLoadedError()
-
-        age = datetime.now(UTC) - self._loaded.fetched_at
+        taxonomy = self._loaded_or_throw()
+        age = datetime.now(UTC) - taxonomy.fetched_at
         trace.get_current_span().set_attribute("taxonomy.age_seconds", age.total_seconds())
-        return self._loaded.roots
+        return taxonomy.roots
+
+    def node(self, label_id: str) -> LabelNode | None:
+        """Return a label's node, or None when the label is not in the current taxonomy."""
+        return self._loaded_or_throw().nodes.get(label_id)
 
     async def nodes(
         self,
@@ -59,18 +77,21 @@ class TaxonomyService:
         filters: Filter | None,
         patterns: list[str] | None,
         msm: float,
+        prune: bool = False,
     ) -> list[TaxonomyNode]:
         """Return the requested label subtrees, counted over the documents `query` and `filters` match."""
         selected = select(self.roots(), patterns)
         taxonomy_types = sorted({type for node in selected for type in node.types()})
         counts = await self._documents.label_counts(query, filters, taxonomy_types, msm)
-        return [node.response(counts) for node in selected]
+        return [response for node in selected if (response := node.response(counts, prune))]
 
     async def _refresh(self) -> None:
         with tracer.start_as_current_span("taxonomy.refresh") as span:
             fetched = await self._labels.all_labels()
+            roots = tree(merge(taxonomy, fetched))
             loaded = Loaded(
-                roots=tree(merge(taxonomy, fetched)),
+                roots=roots,
+                nodes=_nodes(roots),
                 fetched_at=datetime.now(UTC),
             )
             self._loaded = loaded

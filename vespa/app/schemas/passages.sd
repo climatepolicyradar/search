@@ -148,6 +148,7 @@ schema passages {
     import field document_ref.geographies_attribute as geographies {}
     import field document_ref.labels_type_id_value_attribute as labels_type_id_value_attribute {}
     import field document_ref.attributes_published_date as attributes_published_date {}
+    import field document_ref.id as parent_id {}
 
     # Fields imported from the Principal document via principal_document_ref.
     # Lets passages filter / group / return Principal-scoped metadata in one

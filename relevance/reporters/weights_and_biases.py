@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
@@ -29,6 +30,10 @@ def _inputs(inputs: object) -> dict[str, Any]:
     )
 
 
+def _cell(value: object) -> object:
+    return json.dumps(value) if isinstance(value, list) else value
+
+
 def _table(
     rows: list[dict[str, Any]],
     outputs: list[str],
@@ -36,8 +41,8 @@ def _table(
 ) -> wandb.EvalTable:
     present = list(dict.fromkeys(key for row in rows for key in row))
     inputs = [column for column in present if column not in [*outputs, *scores]]
-    columns = [*inputs, *scores, *[column for column in outputs if column in present]]
-    data: list[Iterable[Any]] = [[row.get(col) for col in columns] for row in rows]
+    columns = [*inputs, *scores, *outputs]
+    data: list[Iterable[Any]] = [[_cell(row.get(col)) for col in columns] for row in rows]
     return wandb.EvalTable(
         input_columns=inputs,
         score_columns=scores,
@@ -47,27 +52,37 @@ def _table(
 
 
 def report[I, O](run: Run, report: EvaluationReport[I, O, dict[str, str]]) -> None:
-    cases: list[dict[str, Any]] = []
+    assertions: list[dict[str, Any]] = []
+    scores: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
 
     for case in report.cases:
-        failing = [
-            f"{name}: {assertion.reason}"
-            for name, assertion in case.assertions.items()
-            if not assertion.value
-        ]
-        cases.append(
-            {
-                "case": case.name,
-                **(case.metadata or {}),
-                **_inputs(case.inputs),
-                "passed": not failing,
-                **{name: score.value for name, score in case.scores.items()},
-                "failures": "; ".join(failing),
-            }
-        )
+        inputs = {
+            "case": case.name,
+            **(case.metadata or {}),
+            **_inputs(case.inputs),
+        }
+        for name, assertion in case.assertions.items():
+            assertions.append(
+                {
+                    **inputs,
+                    "assertion": name,
+                    "passed": assertion.value,
+                    "reason": assertion.reason,
+                }
+            )
+        for name, score in case.scores.items():
+            scores.append(
+                {
+                    **inputs,
+                    "metric": name,
+                    "value": score.value,
+                    "reason": score.reason,
+                }
+            )
 
     for failure in report.failures:
-        cases.append(
+        errors.append(
             {
                 "case": failure.name,
                 **(failure.metadata or {}),
@@ -80,6 +95,27 @@ def report[I, O](run: Run, report: EvaluationReport[I, O, dict[str, str]]) -> No
         run.summary.update({**averages.scores, "pass rate": averages.assertions})
 
     run.summary["errored"] = len(report.failures)
-    scores = list(dict.fromkeys(name for case in report.cases for name in case.scores))
-    table = _table( cases, outputs=["failures", "error"], scores=["passed", *scores])
-    run.log({"cases": table})
+    tables: dict[str, wandb.EvalTable] = {}
+
+    if assertions:
+        tables["assertions"] = _table(
+            rows=assertions,
+            outputs=["reason"],
+            scores=["passed"],
+        )
+
+    if scores:
+        tables["scores"] = _table(
+            rows=scores,
+            outputs=["reason"],
+            scores=["value"],
+        )
+
+    if errors:
+        tables["errors"] = _table(
+            rows=errors,
+            outputs=["error"],
+            scores=[],
+        )
+
+    run.log(tables)

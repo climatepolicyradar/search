@@ -785,7 +785,6 @@ def test_document_get_renders_labels_and_concepts(
                         "type": "concept",
                         "value": "climate finance",
                         "count": 42,
-                        "passages_id": "passages-0",
                         "document_id": "doc-1",
                     }
                 ],
@@ -803,7 +802,6 @@ def test_document_get_renders_labels_and_concepts(
     assert concept_label.value.id == "concept::Q1343"
     assert concept_label.value.value == "climate finance"
     assert concept_label.count == 42
-    assert concept_label.passages_id is None
     assert concept_label.document_id == "doc-1"
     assert source_label.document_id is None
 
