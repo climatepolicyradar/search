@@ -411,6 +411,7 @@ schema candidate_search_result {
         summary title {}
         summary description {}
         summary published_date {}
+        summary created_at {}
         summary last_updated_date {}
         summary labels {}
     }
