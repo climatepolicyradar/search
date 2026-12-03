@@ -296,6 +296,7 @@
             <document type="passages" mode="index" global="false" />
             <document type="labels" mode="index" global="true" />
             <document type="document_metadata" mode="index" global="true" />
+            <document type="candidate_search_result" mode="index" global="false" />
         </documents>
     </content>
 </services>
