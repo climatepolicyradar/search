@@ -6,9 +6,10 @@
 
 ## Quickstart
 
-### Getting the documents data in locally
+### Getting the data in locally
 
-#### Documents
+The feeders read the latest production exports from S3, so log into AWS with the
+production profile first.
 
 ```bash
 # get the docker container running
@@ -17,20 +18,10 @@ just up
 # deploy the app
 just deploy
 
-# extract data materialised by Prefect from data-in API
-just extract-documents
-
-# feed the data into Vespa
-just feed-documents
-```
-
-#### 🧪 Experimental: Passages
-
-```bash
-
-# extract data materialised by Prefect from indexer input
-just extract-passages
-
-# feed the data into Vespa
-just feed-passages
+# feed the production exports into Vespa
+cd ../vespa-feeder
+uv run python -m vespa_feeder.labels
+uv run python -m vespa_feeder.documents
+uv run python -m vespa_feeder.document_metadata
+uv run python -m vespa_feeder.passages
 ```
