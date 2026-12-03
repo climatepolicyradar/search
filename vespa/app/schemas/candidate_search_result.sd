@@ -51,9 +51,20 @@ schema candidate_search_result {
             indexing: attribute | summary
         }
 
-        field labels type array<string> {
-            indexing: attribute | summary
-            attribute: fast-search
+        struct label_link {
+            field id type string {}
+            field relationship type string {}
+        }
+
+        field labels type array<label_link> {
+            indexing: summary
+            struct-field id {
+                indexing: attribute
+                attribute: fast-search
+            }
+            struct-field relationship {
+                indexing: attribute
+            }
         }
 
         field child_titles type array<string> {
