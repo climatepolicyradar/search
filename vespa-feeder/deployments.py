@@ -21,6 +21,9 @@ from prefect.events.schemas.deployment_triggers import DeploymentTriggerTypes
 from prefect.schedules import Cron, Schedule
 from prefect.types.entrypoint import EntrypointType
 from prefect.variables import Variable
+from vespa_feeder.candidate_search_result.flow import (
+    candidate_search_result_feeder_flow,
+)
 from vespa_feeder.document_metadata.flow import document_metadata_feeder_flow
 from vespa_feeder.documents.flow import documents_feeder_flow
 from vespa_feeder.labels.flow import labels_feeder_flow
@@ -54,6 +57,7 @@ _FEEDS: list[VespaFeederDeployment] = [
     VespaFeederDeployment(flow=document_metadata_feeder_flow, cpu=1024, memory=2048),
     VespaFeederDeployment(flow=documents_feeder_flow, cpu=1024, memory=2048),
     VespaFeederDeployment(flow=passages_feeder_flow, cpu=2048, memory=4096),
+    VespaFeederDeployment(flow=candidate_search_result_feeder_flow, cpu=1024, memory=2048),
 ]
 
 
