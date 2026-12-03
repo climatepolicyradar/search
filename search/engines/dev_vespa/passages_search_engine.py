@@ -227,7 +227,9 @@ class DevVespaPassageSearchEngine(DevVespaInstanceAddIn, SearchEngine[Passage]):
         bolding: bool = False,
     ) -> ListResponse[Passage]:
         """Fetch a list of relevant passage search results."""
-        free_text, phrases = _parse_query(query) if query else ("", [])
+        parsed = _parse_query(query)
+        free_text = parsed.free_text
+        phrases = parsed.phrases
         where = self._where_yql(free_text, phrases, filters)
         yql = f"select * from sources passages where {where}"
 
@@ -303,7 +305,9 @@ class DevVespaPassageSearchEngine(DevVespaInstanceAddIn, SearchEngine[Passage]):
         the presence of a _passage_ with both set, hence wanting OR based searches for passages.
         """
 
-        free_text, phrases = _parse_query(query) if query else ("", [])
+        parsed = _parse_query(query)
+        free_text = parsed.free_text
+        phrases = parsed.phrases
         where = self._scoped_where_yql(free_text, phrases, filters)
         yql = f"select * from sources passages where {where}"
 
