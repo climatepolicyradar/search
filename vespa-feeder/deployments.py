@@ -56,8 +56,8 @@ _FEEDS: list[VespaFeederDeployment] = [
     VespaFeederDeployment(flow=labels_feeder_flow, cpu=1024, memory=2048),
     VespaFeederDeployment(flow=document_metadata_feeder_flow, cpu=1024, memory=2048),
     VespaFeederDeployment(flow=documents_feeder_flow, cpu=1024, memory=2048),
-    VespaFeederDeployment(flow=passages_feeder_flow, cpu=2048, memory=4096),
     VespaFeederDeployment(flow=candidate_search_result_feeder_flow, cpu=1024, memory=2048),
+    VespaFeederDeployment(flow=passages_feeder_flow, cpu=2048, memory=4096),
 ]
 
 
