@@ -23,10 +23,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run-test: ${{ steps.filter.outputs.run-test }}
-      run-search-pulumi-up: ${{ steps.filter.outputs.run-search-pulumi-up }}
-      run-k6-pulumi-up: ${{ steps.filter.outputs.run-k6-pulumi-up }}
-      run-observability-pulumi-up: ${{ steps.filter.outputs.run-observability-pulumi-up }}
-      run-relevance-pulumi-up: ${{ steps.filter.outputs.run-relevance-pulumi-up }}
       run-deploy: ${{ steps.filter.outputs.run-deploy }}
       run-vespa-deploy: ${{ steps.filter.outputs.run-vespa-deploy }}
       run-prefect-deploy: ${{ steps.filter.outputs.run-prefect-deploy }}
@@ -47,14 +43,6 @@ jobs:
               - 'vespa/**'
               - 'uv.lock'
               - pyproject.toml
-            run-search-pulumi-up:
-              - 'infra/**'
-            run-k6-pulumi-up:
-              - 'k6/**'
-            run-relevance-pulumi-up:
-              - 'relevance/infra/**'
-            run-observability-pulumi-up:
-              - 'observability/**'
             run-deploy:
               - 'api/**'
               - 'search/**'
@@ -164,58 +152,87 @@ jobs:
     needs: [changes, test]
     if: needs.changes.outputs.run-vespa-feeder-deploy == 'true'
 
-  search-pulumi-up:
-    uses: ./.github/workflows/pulumi_up.yml
-    secrets: inherit
-    needs: [changes]
-    if: needs.changes.outputs.run-search-pulumi-up == 'true'
-    with:
-      environment: production
-      working-directory: ./infra
-      stack: climatepolicyradar/search
-      aws-role: ci-search-production
+  pulumi-projects:
+    name: Changed Pulumi projects
+    runs-on: ubuntu-latest
+    outputs:
+      # The matrices for the two deploy jobs: one entry per (project, stack) the
+      # merge affects, split by whether the project has to wait for deploy-api.
+      # `[]` when the merge touches no Pulumi project.
+      include: ${{ steps.matrix.outputs.include }}
+      include-after-api: ${{ steps.matrix.outputs.include-after-api }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # paths-filter diffs against the commit before the push, which has to
+          # be in the clone for the diff to resolve.
+          fetch-depth: 0
+      - name: Work out which Pulumi projects the merge affects
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          # On a push there is no pull request to read the changed files from,
+          # so compare against the commit this push built on. For the first push
+          # to a new branch that is all-zeroes, and paths-filter then treats
+          # every file as added -- every project runs, which is the safe way
+          # round.
+          base: ${{ github.event.before }}
+          filters: .github/filters.yml
+      - name: Build the matrices from those projects
+        id: matrix
+        env:
+          CHANGED: ${{ steps.filter.outputs.changes }}
+        run: |
+          # One entry per stack the project declares. Nothing here names an
+          # environment: adding staging to a project is an edit to
+          # .github/projects.json alone.
+          entries="$(jq -c --argjson changed "$CHANGED" '
+            [ .[]
+              | select(.project as $p | $changed | index($p))
+              | . as $p
+              | $p.stacks[]
+              | { project: $p.project,
+                  stack: .,
+                  "after-api": ($p["after-api"] // false) }
+            ]' .github/projects.json)"
+          echo "include=$(jq -c '[.[] | select(."after-api" | not)]' <<<"${entries}")" >>"$GITHUB_OUTPUT"
+          echo "include-after-api=$(jq -c '[.[] | select(."after-api")]' <<<"${entries}")" >>"$GITHUB_OUTPUT"
+          echo "Deploying: ${entries}"
 
-  k6-pulumi-up:
+  pulumi-up:
+    name: Pulumi Up (${{ matrix.project }} / ${{ matrix.stack }})
+    needs: [pulumi-projects]
+    # Nothing to deploy when the merge affects no Pulumi project.
+    if: needs.pulumi-projects.outputs.include != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pulumi-projects.outputs.include) }}
     uses: ./.github/workflows/pulumi_up.yml
     secrets: inherit
-    needs: [changes]
-    if: needs.changes.outputs.run-k6-pulumi-up == 'true'
     with:
-      environment: production
-      working-directory: ./k6/infra
-      stack: climatepolicyradar/search-k6
-      # No AWS resources here (Grafana Cloud only) - skip the AWS credentials
-      # step entirely rather than requiring an unused IAM role.
-      aws-role: ""
+      project: ${{ matrix.project }}
+      stack: ${{ matrix.stack }}
 
-  relevance-pulumi-up:
-    uses: ./.github/workflows/pulumi_up.yml
-    secrets: inherit
-    needs: [changes]
-    if: needs.changes.outputs.run-relevance-pulumi-up == 'true'
-    with:
-      environment: production
-      working-directory: ./relevance/infra
-      stack: climatepolicyradar/relevance
-      aws-role: ""
-
-  observability-pulumi-up:
-    uses: ./.github/workflows/pulumi_up.yml
-    secrets: inherit
-    # The synthetic checks target the deployed API, so provisioning them before
-    # a change to /search/health has shipped would point them at routes that do
-    # not exist yet. always() keeps this running when deploy-api is skipped
-    # (observability/** changed on its own), where its result is 'skipped'
-    # rather than 'success'.
-    needs: [changes, deploy-api]
+  # For a project whose resources point at the deployed API: the observability
+  # synthetic checks target it, so provisioning them before a change to
+  # /search/health has shipped would point them at routes that do not exist yet.
+  # always() keeps this running when deploy-api is skipped (only the project
+  # changed), where its result is 'skipped' rather than 'success'.
+  pulumi-up-after-api:
+    name: Pulumi Up (${{ matrix.project }} / ${{ matrix.stack }})
+    needs: [pulumi-projects, deploy-api]
     if: |
       always() &&
-      needs.changes.outputs.run-observability-pulumi-up == 'true' &&
+      needs.pulumi-projects.result == 'success' &&
+      needs.pulumi-projects.outputs.include-after-api != '[]' &&
       needs.deploy-api.result != 'failure'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pulumi-projects.outputs.include-after-api) }}
+    uses: ./.github/workflows/pulumi_up.yml
+    secrets: inherit
     with:
-      environment: production
-      working-directory: ./observability/infra
-      stack: climatepolicyradar/search-observability
-      # No AWS resources here (Grafana Cloud only) - skip the AWS credentials
-      # step entirely rather than requiring an unused IAM role.
-      aws-role: ""
+      project: ${{ matrix.project }}
+      stack: ${{ matrix.stack }}

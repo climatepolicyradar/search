@@ -1,0 +1,33 @@
+[
+  {
+    "project": "search",
+    "work-dir": "infra",
+    "stacks": ["production"],
+    "aws": true
+  },
+  {
+    "project": "search-review-stack-shared-resources",
+    "work-dir": "infra/review-stack-shared-resources",
+    "stacks": ["production"],
+    "aws": true
+  },
+  {
+    "project": "search-k6",
+    "work-dir": "k6/infra",
+    "stacks": ["production"],
+    "aws": false
+  },
+  {
+    "project": "search-observability",
+    "work-dir": "observability/infra",
+    "stacks": ["production"],
+    "aws": false,
+    "after-api": true
+  },
+  {
+    "project": "relevance",
+    "work-dir": "relevance/infra",
+    "stacks": ["production"],
+    "aws": false
+  }
+]
