@@ -208,11 +208,10 @@ async def log_request_lifecycle(request: Request, call_next):
         duration_ms=duration_ms,
     )
 
-    # The load balancer polls the health check every ~30s per task and the
-    # Grafana synthetic checks poll one route per probe every minute from each
-    # location, while a failing probe already logs its own exception in
-    # `api.health.run_probe` - so a lifecycle line anywhere under /health only
-    # adds volume. Metrics are still recorded.
+    # The load balancer polls the health check every ~30s per task, while a
+    # failing probe already logs its own exception in `api.health.run_probe` -
+    # so a lifecycle line anywhere under /health only adds volume. Metrics are
+    # still recorded.
     if route_path.startswith(HEALTH_ROUTE_PATH):
         return response
     # A failed MCP tool call is still an HTTP 200, so this line would say
