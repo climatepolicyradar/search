@@ -32,10 +32,6 @@ search-k6:
   - k6/**
   - *shared
 
-search-observability:
-  - observability/**
-  - *shared
-
 relevance:
   - relevance/infra/**
   - *shared

@@ -18,13 +18,6 @@
     "aws": false
   },
   {
-    "project": "search-observability",
-    "work-dir": "observability/infra",
-    "stacks": ["production"],
-    "aws": false,
-    "after-api": true
-  },
-  {
     "project": "relevance",
     "work-dir": "relevance/infra",
     "stacks": ["production"],

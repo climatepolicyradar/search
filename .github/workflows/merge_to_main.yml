@@ -213,26 +213,3 @@ jobs:
     with:
       project: ${{ matrix.project }}
       stack: ${{ matrix.stack }}
-
-  # For a project whose resources point at the deployed API: the observability
-  # synthetic checks target it, so provisioning them before a change to
-  # /search/health has shipped would point them at routes that do not exist yet.
-  # always() keeps this running when deploy-api is skipped (only the project
-  # changed), where its result is 'skipped' rather than 'success'.
-  pulumi-up-after-api:
-    name: Pulumi Up (${{ matrix.project }} / ${{ matrix.stack }})
-    needs: [pulumi-projects, deploy-api]
-    if: |
-      always() &&
-      needs.pulumi-projects.result == 'success' &&
-      needs.pulumi-projects.outputs.include-after-api != '[]' &&
-      needs.deploy-api.result != 'failure'
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.pulumi-projects.outputs.include-after-api) }}
-    uses: ./.github/workflows/pulumi_up.yml
-    secrets: inherit
-    with:
-      project: ${{ matrix.project }}
-      stack: ${{ matrix.stack }}
