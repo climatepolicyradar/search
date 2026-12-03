@@ -18,9 +18,6 @@ jobs:
       run-check-scripts-structure: ${{ steps.filter.outputs.run-check-scripts-structure }}
       run-check-vespa-rules-stopwords: ${{ steps.filter.outputs.run-check-vespa-rules-stopwords }}
       run-warn-linguistics-reindex: ${{ steps.filter.outputs.run-warn-linguistics-reindex }}
-      run-search-pulumi-preview: ${{ steps.filter.outputs.run-search-pulumi-preview }}
-      run-k6-pulumi-preview: ${{ steps.filter.outputs.run-k6-pulumi-preview }}
-      run-relevance-pulumi-preview: ${{ steps.filter.outputs.run-relevance-pulumi-preview }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -49,12 +46,6 @@ jobs:
               - 'vespa/app/services.xml'
               - 'vespa/app/lucene-linguistics/**'
               - 'scripts/vespa_linguistics/**'
-            run-search-pulumi-preview:
-              - 'infra/**'
-            run-k6-pulumi-preview:
-              - 'k6/**'
-            run-relevance-pulumi-preview:
-              - 'relevance/infra/**'
 
   lint:
     permissions:
@@ -183,73 +174,127 @@ jobs:
       - if: needs.changes.outputs.run-test-vespa-feeder == 'true'
         run: just test
 
-  search-pulumi-preview:
+  pulumi-projects:
+    name: Changed Pulumi projects
+    permissions:
+      contents: read
+      # paths-filter reads the pull request's file list through the API. The
+      # token is read-only on a Dependabot pull request, so without this the
+      # job fails with "Resource not accessible by integration".
+      pull-requests: read
     runs-on: ubuntu-latest
-    name: Pulumi Preview (search)
-    needs: [changes]
-    if: needs.changes.outputs.run-search-pulumi-preview == 'true'
+    outputs:
+      # The matrix for pulumi-preview: one entry per (project, stack) the
+      # change affects. `[]` when the change touches no Pulumi project.
+      include: ${{ steps.matrix.outputs.include }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Work out which Pulumi projects the change affects
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: .github/filters.yml
+      - name: Build the matrix from those projects
+        id: matrix
+        env:
+          CHANGED: ${{ steps.filter.outputs.changes }}
+        run: |
+          # One entry per stack, not per project: projects do not all have the
+          # same stacks, and a stack that does not exist cannot be previewed.
+          include="$(jq -c --argjson changed "$CHANGED" '
+            [ .[]
+              | select(.project as $p | $changed | index($p))
+              | . as $p
+              | $p.stacks[]
+              | { project: $p.project,
+                  "work-dir": $p["work-dir"],
+                  aws: $p.aws,
+                  stack: .,
+                  "stack-name": "climatepolicyradar/\($p.project)/\(.)",
+                  "aws-role": "ci-\($p.project)-\(.)" }
+            ]' .github/projects.json)"
+          echo "include=${include}" >>"$GITHUB_OUTPUT"
+          echo "Previewing: ${include}"
+
+  pulumi-preview:
+    name: Pulumi Preview (${{ matrix.project }} / ${{ matrix.stack }})
+    needs: [pulumi-projects]
+    # Nothing to preview when the change affects no Pulumi project. Without this
+    # the job still runs once, with every matrix value unset.
+    #
+    # Dependabot is excluded because GitHub serves its `pull_request` runs from
+    # the separate `dependabot` secret store, so Actions secrets resolve to empty
+    # strings. AWS_ACCOUNT_ID comes back empty, the role ARN loses its account
+    # segment, and AWS rejects it as malformed ("Request ARN is invalid").
+    if: >-
+      needs.pulumi-projects.outputs.include != '[]'
+      && github.actor != 'dependabot[bot]'
+    permissions:
+      contents: read
+      # Job-level permissions replace the workflow-level ones, so OIDC has to be
+      # asked for here: without it no token is issued and the AWS action reports
+      # "Could not load credentials from any providers".
+      id-token: write
+    runs-on: ubuntu-latest
     strategy:
-      matrix:
-        environment: [production]
       fail-fast: false
-    environment: ${{ matrix.environment }}
+      matrix:
+        # One entry per affected (project, stack), chosen by pulumi-projects
+        # from .github/projects.json. Adding a project is an edit to that file
+        # and to .github/filters.yml; nothing here changes.
+        include: ${{ fromJSON(needs.pulumi-projects.outputs.include) }}
+    environment: ${{ matrix.stack }}
     env:
       PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
     steps:
       - uses: actions/checkout@v7
-      - uses: aws-actions/configure-aws-credentials@v6
+      # A project with no AWS resources (k6, observability and relevance only
+      # touch Grafana Cloud) has no CI role, so the step is skipped.
+      - if: matrix.aws
+        uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/ci/ci-search-${{ matrix.environment }}
-          role-session-name: search-pull-request-preview-${{ matrix.environment }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/ci/${{ matrix.aws-role }}
+          role-session-name: pulumi-preview-${{ matrix.project }}-${{ matrix.stack }}
           aws-region: eu-west-1
           # trunk-ignore(actionlint/action): aws-profile is a valid v6 input; actionlint's popular-actions metadata is stale
-          aws-profile: ${{ matrix.environment }}
+          aws-profile: ${{ matrix.stack }}
       - uses: astral-sh/setup-uv@v7
       - uses: extractions/setup-just@v4
       - run: just install
       - uses: pulumi/actions@v7
-      - working-directory: ./infra
+      # The CLI rather than the action's `preview` command: this repository is
+      # public, so the preview goes to the log with its outputs suppressed
+      # instead of being posted as a pull request comment, and the action has no
+      # way to pass --suppress-outputs.
+      - working-directory: ${{ matrix.work-dir }}
+        run: pulumi preview --stack "${STACK_NAME}" --suppress-outputs
+        env:
+          STACK_NAME: ${{ matrix.stack-name }}
+
+  pulumi-summary:
+    name: Pulumi Previews
+    needs: [pulumi-preview]
+    # Without always() a failed or skipped dependency would skip this job too,
+    # and a required check that never runs leaves the pull request stuck rather
+    # than blocked. The matrix legs are named per project and stack, so this is
+    # the one stable check to require.
+    if: always()
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every preview succeeded
+        env:
+          RESULT: ${{ needs.pulumi-preview.result }}
         run: |
-          pulumi preview --stack climatepolicyradar/search/${{ matrix.environment }} --suppress-outputs
-
-  k6-pulumi-preview:
-    runs-on: ubuntu-latest
-    name: Pulumi Preview (k6)
-    needs: [changes]
-    if: needs.changes.outputs.run-k6-pulumi-preview == 'true'
-    strategy:
-      matrix:
-        environment: [production]
-      fail-fast: false
-    environment: ${{ matrix.environment }}
-    env:
-      PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
-    steps:
-      - uses: actions/checkout@v7
-      # No AWS resources here (Grafana Cloud only) - no credentials step needed.
-      - uses: astral-sh/setup-uv@v7
-      - uses: extractions/setup-just@v4
-      - run: just install
-      - uses: pulumi/actions@v7
-      - working-directory: ./k6/infra
-        run: pulumi preview --stack climatepolicyradar/search-k6/${{ matrix.environment }} --suppress-outputs
-
-  relevance-pulumi-preview:
-    runs-on: ubuntu-latest
-    name: Pulumi Preview (relevance)
-    if: needs.changes.outputs.run-relevance-pulumi-preview == 'true'
-    environment: production
-    needs: [changes]
-    env:
-      PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-      - uses: extractions/setup-just@v4
-      - run: just install
-      - uses: pulumi/actions@v7
-      - working-directory: ./relevance/infra
-        run: pulumi preview --stack climatepolicyradar/relevance/production --suppress-outputs
+          # For a matrix job this is an aggregate that reports success only when
+          # every leg succeeded. `skipped` is a pass: it means the change touched
+          # no Pulumi project, or came from Dependabot.
+          if [[ "${RESULT}" != "success" && "${RESULT}" != "skipped" ]]; then
+            echo "::error::Pulumi previews did not all succeed (${RESULT})."
+            exit 1
+          fi
+          echo "Pulumi previews: ${RESULT}"
 
   dependabot:
     name: Dependabot Auto-pilot
