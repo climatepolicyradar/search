@@ -63,6 +63,11 @@ def test_vespa_feed_writes_each_item_as_a_json_line(tmp_path: Path) -> None:
     assert received.read_bytes().splitlines() == [b'{"remove":"a"}', b'{"remove":"b"}']
 
 
+def test_vespa_feed_does_not_start_vespa_feed_without_items() -> None:
+    feed = StandInFeed(args=["false"])
+    assert list(feed.feed(removes(ids=[]))) == []
+
+
 def test_vespa_feed_yields_the_final_stats(tmp_path: Path) -> None:
     feed = recording_feed(received=tmp_path / "received.jsonl", operations=2, ok=2)
     stats = list(parse_stats(feed.feed(removes(ids=["a", "b"]))))

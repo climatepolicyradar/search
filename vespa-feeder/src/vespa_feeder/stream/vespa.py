@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import os
 import time
+from collections.abc import Iterator
 from contextlib import suppress
+from itertools import chain
 from subprocess import PIPE, CalledProcessError, Popen, TimeoutExpired
 from tempfile import NamedTemporaryFile
 from typing import IO, cast
@@ -71,6 +73,11 @@ class VespaFeed:
 
     def feed(self, items: Stream[Operation]) -> Stream[bytes]:
         """Feed every item to Vespa, yielding what `vespa feed` prints as it runs."""
+        for first in items:
+            yield from self._feed_process(items=chain([first], items))
+            return
+
+    def _feed_process(self, items: Iterator[Operation]) -> Stream[bytes]:
         with (
             NamedTemporaryFile() as stderr,
             open(stderr.name, "rb") as progress,
@@ -104,7 +111,7 @@ class VespaFeed:
 
 
 def _feed(
-    items: Stream[Operation],
+    items: Iterator[Operation],
     process: Popen[bytes],
     progress: IO[bytes],
 ) -> Stream[bytes]:
@@ -128,7 +135,7 @@ def _feed(
 
 
 def _write_items(
-    items: Stream[Operation],
+    items: Iterator[Operation],
     process: Popen[bytes],
     progress: IO[bytes],
 ) -> Stream[bytes]:
