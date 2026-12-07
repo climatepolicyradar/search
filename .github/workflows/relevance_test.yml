@@ -78,4 +78,4 @@ jobs:
     if: failure()
     with:
       environment: production
-      heading: relevance tests failed
+      heading: relevance test github job failed
