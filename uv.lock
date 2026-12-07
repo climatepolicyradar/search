@@ -1118,15 +1118,15 @@ wheels = [
 
 [[package]]
 name = "httpcore2"
-version = "2.17.2"
+version = "2.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h11" },
     { name = "truststore" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/57/93/24d787ecdfb20a4ca63f54956d95c831876740f90e018bee4c526821e112/httpcore2-2.17.2.tar.gz", hash = "sha256:95c217c000b88ad2fa1082bd04524dad983ca8114737be2be668a3f0ac73fe59", size = 72220, upload-time = "2026-12-04T09:17:56.297Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/05/38/48d4836fd8711f0ab56f33a4018dcd1a3bea4ba783780c8750f4c2ecbd62/httpcore2-2.18.0.tar.gz", hash = "sha256:b1214ec379c7f96d8c7c587fb4d7fe13489c399899705c2f2d99a1a1051d3e18", size = 72522, upload-time = "2026-12-04T11:08:49.627Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/d7/ea66ec9d2b96edc0aa25930a794c6ac0a5de4b8d72184dbaa0a3548060ac/httpcore2-2.17.2-py3-none-any.whl", hash = "sha256:81d3a964bb5c1c8dd4a27d018d860a28b96819ab938fb70b5f4ddf02b5f79cb1", size = 86926, upload-time = "2026-12-04T09:17:53.645Z" },
+    { url = "https://files.pythonhosted.org/packages/66/7c/20362d5cb203f5be2b182128967b5fb77dbeb159a5bcda4402468c9b24b0/httpcore2-2.18.0-py3-none-any.whl", hash = "sha256:6e41b9eb2ab5ec4a295cdb5aafe829bc927870fea18c08b68a59e38401727486", size = 87148, upload-time = "2026-12-04T11:08:46.93Z" },
 ]
 
 [[package]]
@@ -1187,7 +1187,7 @@ http2 = [
 
 [[package]]
 name = "httpx2"
-version = "2.17.2"
+version = "2.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio", marker = "sys_platform != 'emscripten'" },
@@ -1196,9 +1196,9 @@ dependencies = [
     { name = "idna" },
     { name = "truststore", marker = "sys_platform != 'emscripten'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f7/1d/244f22583924537e7478735d634e9fd910183016eb9aae305194d12947fc/httpx2-2.17.2.tar.gz", hash = "sha256:6688af4095a9b8237f543c2e0afd03b4daf5df8ba5e84d8b4446b95a30e7d649", size = 105525, upload-time = "2026-12-04T09:17:57.305Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4b/4d/9ed9d75337432185bb42e00b615ad6054db6a9e09157533cce0cc71ce824/httpx2-2.18.0.tar.gz", hash = "sha256:a979cb9e0b67d5de238b5abb039f5342c2501fd2d09772843947ebe7bc699601", size = 106421, upload-time = "2026-12-04T11:08:50.931Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/55/01/3625aed2ccb5ae3bfc5e1c1d2d9c15f63a5abf5b2e4217d31874886df1a0/httpx2-2.17.2-py3-none-any.whl", hash = "sha256:6e9ce99d01da9509f02e04a4a7faf5f553a1977a4d5b75a981e9e79e63a0a0f8", size = 99039, upload-time = "2026-12-04T09:17:55.03Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/a5/fe74fb4529649e553510ab82feb8108e2994935b52ff7e6afe7188d895ed/httpx2-2.18.0-py3-none-any.whl", hash = "sha256:38208e71fc37da11d103abdcfa47811d3c18eb0f4d1bcab87c7734fc8857e9bf", size = 99738, upload-time = "2026-12-04T11:08:48.333Z" },
 ]
 
 [[package]]
@@ -2228,16 +2228,16 @@ wheels = [
 
 [[package]]
 name = "posthog"
-version = "8.11.2"
+version = "8.12.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "distro" },
     { name = "requests" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/07/da/1e644b3b1efc61a3424d2d4fc7700b600c3c7117b39571870a7fb54a6119/posthog-8.11.2.tar.gz", hash = "sha256:6d526cb1d6c01cef9ab1cb8a4154cc9fbfd5c8611c27c90b6848d4773cb66c39", size = 577114, upload-time = "2026-12-04T10:23:30.19Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/2e/819cab10e7ecb3a0c619ba0e20bc60f56219b8740aaa4eeb56e1d44585b0/posthog-8.12.3.tar.gz", hash = "sha256:390886b7315fb899d9cc1402f1c7cb6c22df74e05129f4c5fef60adab1e1274f", size = 580857, upload-time = "2026-12-04T13:35:49.707Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/81/fc/5eb33f1eefc3f021d29e8ddb78910940644af712711ce9f12e62e3cbebe3/posthog-8.11.2-py3-none-any.whl", hash = "sha256:72814db2bff34387ad89b7efc0614100f1cafdba6095837d8567c7ca4dba2c4a", size = 659002, upload-time = "2026-12-04T10:23:27.942Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/2c/43e0eb3bbd296d7591154a20bdbee66a0ebd3a2b318eaf2ce54e585c0739/posthog-8.12.3-py3-none-any.whl", hash = "sha256:ede5ea36a016db42a77def7c18dfa70ee44ced8b45084ad61cfd9466c93b3cce", size = 662778, upload-time = "2026-12-04T13:35:47.811Z" },
 ]
 
 [[package]]
@@ -3263,7 +3263,7 @@ requires-dist = [
     { name = "components", git = "https://github.com/climatepolicyradar/infra?subdirectory=components&tag=v1.2.1" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.143.3" },
     { name = "fastmcp", specifier = ">=4.2.6" },
-    { name = "httpx2", specifier = ">=2.17.2" },
+    { name = "httpx2", specifier = ">=2.18.0" },
     { name = "moto", specifier = ">=5.2.6" },
     { name = "opentelemetry-api", specifier = ">=1.45.3,<2.0.0" },
     { name = "opentelemetry-distro", specifier = ">=0.59b0" },
@@ -3276,7 +3276,7 @@ requires-dist = [
     { name = "opentelemetry-sdk", specifier = ">=1.38.0,<2.0.0" },
     { name = "pandas", specifier = ">=3.1.2" },
     { name = "polyfactory", specifier = ">=3.5.0" },
-    { name = "posthog", specifier = ">=8.11.2" },
+    { name = "posthog", specifier = ">=8.12.3" },
     { name = "prefect", extras = ["slack"], specifier = "==3.9.6" },
     { name = "pycountry", specifier = ">=26.2.16" },
     { name = "pydantic", specifier = ">=2.14.4" },

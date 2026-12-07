@@ -7,8 +7,8 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "boto3>=1.44.18",
   "fastapi[standard]>=0.143.3",
-  "httpx2>=2.17.2",
-  "posthog>=8.11.2",
+  "httpx2>=2.18.0",
+  "posthog>=8.12.3",
   # @related: PREFECT_VERSION
   # This should match the Dockerfiles using prefect as that's what we deploy to prefect
   # which can cause unexpected results.
