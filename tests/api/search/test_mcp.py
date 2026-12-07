@@ -6,7 +6,7 @@ from fastmcp.exceptions import ToolError
 
 from api.documents.models import LabelLink
 from api.search.models import SearchHit
-from api.search.schemas import MCPSearchResult, MCPSearchResults
+from api.search.schemas import MCPSearchResults
 from api.state import State
 from search.engines import OrderBy, Pagination, VespaError
 from tests.api.search.storage import StubDocumentSearchStorage
@@ -30,19 +30,42 @@ async def test_labels_are_split_into_geographies_regions_and_categories(
     mcp: Client,
 ) -> None:
     await _load_taxonomy(state, labels)
-    links = [LabelLink(id=label_id, relationship="has") for label_id in ["country::KEN", "subdivision::KE-01", "region::SSF", "category::Law"]]
-    document_search.add(SearchHit(id="a", type="principal", title="Climate Act", published_date=1577836800, labels=links))
-    expected = MCPSearchResult(id="a", title="Climate Act", description=None, geographies=["Kenya", "Baringo"], regions=["Sub-Saharan Africa"], categories=["Law"], published_date="2020-01-01")
-    assert (await _search(mcp, {})).results == [expected]
+    links = [
+        LabelLink(id="subdivision::KE-01", relationship="geography"),
+        LabelLink(id="country::KEN", relationship="geography"),
+        LabelLink(id="region::SSF", relationship="geography"),
+        LabelLink(id="category::Law", relationship="category"),
+    ]
+    document_search.add(SearchHit(id="a", type="principal", published_date=1577836800, labels=links))
+    result = (await _search(mcp, {})).results[0]
+    assert result.geographies == ["Baringo", "Kenya"]
+    assert result.regions == ["Sub-Saharan Africa"]
+    assert result.published_date == "2020-01-01"
+    assert result.categories == ["Law"]
+
+
+async def test_a_country_linked_by_another_relationship_is_not_a_geography(
+    document_search: StubDocumentSearchStorage,
+    labels: StubLabelSearchEngine,
+    state: State,
+    mcp: Client,
+) -> None:
+    await _load_taxonomy(state, labels)
+    link = LabelLink(id="country::KEN", relationship="concept")
+    document_search.add(SearchHit(id="a", type="principal", labels=[link]))
+    assert (await _search(mcp, {})).results[0].geographies == []
 
 
 async def test_descriptions_are_plain_text_and_cut_short(
     document_search: StubDocumentSearchStorage,
     mcp: Client,
 ) -> None:
-    document_search.add(SearchHit(id="a", type="principal", description="<p>Adaptation &amp; " + "finance " * 100 + "</p>"))
+    html = "<p>Adaptation &amp; " + "finance " * 100 + "</p>"
+    document_search.add(SearchHit(id="a", type="principal", description=html))
     description = (await _search(mcp, {})).results[0].description
-    assert description is not None and description.startswith("Adaptation & finance") and description.endswith("finance …")
+    assert description is not None
+    assert description.startswith("Adaptation & finance")
+    assert description.endswith("finance …")
 
 
 async def test_searches_by_relevance_without_bolding(
@@ -51,7 +74,10 @@ async def test_searches_by_relevance_without_bolding(
 ) -> None:
     await _search(mcp, {"limit": 5, "page": 3})
     request = document_search.requests[-1]
-    assert [request.order_by, request.pagination, request.msm, request.bolding] == [[OrderBy(field="relevance", direction="desc")], Pagination(page_token=3, page_size=5), 0.0, False]
+    assert request.order_by == [OrderBy(field="relevance", direction="desc")]
+    assert request.pagination == Pagination(page_token=3, page_size=5)
+    assert request.msm == 0.0
+    assert request.bolding is False
 
 
 async def test_filters_reach_storage_without_a_principal_filter(
@@ -62,7 +88,10 @@ async def test_filters_reach_storage_without_a_principal_filter(
     filters = document_search.requests[-1].filters
     assert filters is not None
     sent = filters.model_dump_json()
-    assert ["country::KEN" in sent, "region::SSF" in sent, "concept::Q1343" in sent, "status::Principal" in sent] == [True, True, True, False]
+    assert "country::KEN" in sent
+    assert "region::SSF" in sent
+    assert "concept::Q1343" in sent
+    assert "status::Principal" not in sent
 
 
 async def test_has_more_when_later_pages_have_results(document_search: StubDocumentSearchStorage, mcp: Client) -> None:

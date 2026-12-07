@@ -23,6 +23,10 @@ class SearchResults(BaseModel):
     total_size: int
 
 
+def _label_values(labels: list[Label], relationship: str, types: set[str]) -> list[str]:
+    return [label.value for label in labels if label.relationship == relationship and label.type in types]
+
+
 class MCPSearchResult(BaseModel):
     id: str
     title: str | None
@@ -37,9 +41,9 @@ class MCPSearchResult(BaseModel):
         """Trim a search result to what a model needs to pick it and look it up again."""
         return cls(
             published_date=None if result.published_date is None else result.published_date.date().isoformat(),
-            geographies=[label.value for label in result.labels if label.type in ("country", "subdivision")],
-            categories=[label.value for label in result.labels if label.type == "category"],
-            regions=[label.value for label in result.labels if label.type == "region"],
+            geographies=_label_values(result.labels, "geography", {"country", "subdivision"}),
+            categories=_label_values(result.labels, "category", {"category"}),
+            regions=_label_values(result.labels, "geography", {"region"}),
             description=result.description,
             title=result.title,
             id=result.id,

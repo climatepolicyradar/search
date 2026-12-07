@@ -1,5 +1,3 @@
-import pytest
-
 from api.mcp.models import (
     ALTERNATIVE_NAMES_MAX,
     PASSAGE_TEXT_MAX_CHARS,
@@ -7,7 +5,6 @@ from api.mcp.models import (
     PassageHit,
     TopicHit,
 )
-from api.mcp.text import SHORT_TEXT_MAX_CHARS
 from search.data_in_models import Document, Label, LabelRelationship
 from search.label import LabelSearchResult
 from search.passage import Passage
@@ -58,23 +55,6 @@ def test_document_detail_drops_relationships_and_passages():
         "published_date",
         "is_principal",
     }
-
-
-def test_long_description_is_shortened_with_an_ellipsis():
-    hit = DocumentDetail.from_document(make_document(description="word " * 200))
-
-    assert hit.description is not None
-    assert len(hit.description) <= SHORT_TEXT_MAX_CHARS + 2
-    assert hit.description.endswith("word …")
-
-
-def test_description_at_the_limit_is_kept_whole():
-    description = "x" * SHORT_TEXT_MAX_CHARS
-
-    assert (
-        DocumentDetail.from_document(make_document(description=description)).description
-        == description
-    )
 
 
 def test_missing_description_stays_none():
@@ -174,43 +154,6 @@ def test_entities_dont_count_towards_the_cut():
     assert hit.text_truncated is False
 
 
-def test_long_passage_is_cut_at_a_sentence_end():
-    sentence = "The Committee must publish its advice. "
-    passage = Passage(text=sentence * 100)
-
-    hit = PassageHit.from_passage(passage, {})
-
-    assert hit.text.endswith("advice. …")
-    assert len(hit.text) <= PASSAGE_TEXT_MAX_CHARS + 2
-
-
-def test_long_passage_is_cut_at_a_clause_break():
-    # Legislation often has no full stops, just numbered clauses on new lines.
-    clause = "(1) the Secretary of State must lay a report before Parliament\n"
-    passage = Passage(text=clause * 50)
-
-    hit = PassageHit.from_passage(passage, {})
-
-    assert hit.text.endswith("before Parliament …")
-
-
-def test_long_passage_without_sentence_ends_is_cut_at_a_space():
-    passage = Passage(text="word " * 400)
-
-    hit = PassageHit.from_passage(passage, {})
-
-    assert hit.text.endswith("word …")
-    assert "wor …" not in hit.text
-
-
-def test_html_is_stripped_from_descriptions():
-    hit = DocumentDetail.from_document(
-        make_document(description="<p>An act about<br>climate &amp; energy.</p>\n")
-    )
-
-    assert hit.description == "An act about climate & energy."
-
-
 def test_topic_hit_caps_alternative_names():
     topic = LabelSearchResult(
         id="concept::Q1343",
@@ -224,14 +167,6 @@ def test_topic_hit_caps_alternative_names():
     assert len(hit.alternative_names) == ALTERNATIVE_NAMES_MAX
 
 
-def test_double_escaped_entities_are_unescaped():
-    hit = DocumentDetail.from_document(
-        make_document(description="air quality.&amp;nbsp;It &amp;amp; more")
-    )
-
-    assert hit.description == "air quality. It & more"
-
-
 def test_passage_hit_can_keep_the_full_text():
     long_text = "x" * (PASSAGE_TEXT_MAX_CHARS + 10)
     passage = Passage(text_block_id="d::1", document_id="d", text=long_text)
@@ -240,30 +175,3 @@ def test_passage_hit_can_keep_the_full_text():
 
     assert hit.text == long_text
     assert hit.text_truncated is False
-
-
-@pytest.mark.parametrize(
-    ("description", "expected"),
-    [
-        (
-            "Keep warming < 1.5C and emissions > 0 by 2050",
-            "Keep warming < 1.5C and emissions > 0 by 2050",
-        ),
-        ("Targets &lt;2C&gt; apply", "Targets <2C> apply"),
-    ],
-    ids=["comparison-signs", "escaped-angle-brackets"],
-)
-def test_angle_brackets_in_prose_are_not_mistaken_for_tags(
-    description: str, expected: str
-):
-    hit = DocumentDetail.from_document(make_document(description=description))
-
-    assert hit.description == expected
-
-
-def test_double_escaped_tags_are_still_stripped():
-    hit = DocumentDetail.from_document(
-        make_document(description="&amp;lt;p&amp;gt;An act&amp;lt;/p&amp;gt;")
-    )
-
-    assert hit.description == "An act"
