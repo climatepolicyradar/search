@@ -458,6 +458,7 @@
             <document type="passages" mode="index" global="false" selection="passages.parent_id != null" />
             <document type="labels" mode="index" global="true" />
             <document type="document_metadata" mode="index" global="true" />
+            <document type="candidate_search_result" mode="index" global="false" />
         </documents>
 
         <nodes deploy:instance="search-production" count="4">
