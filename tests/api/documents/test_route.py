@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from api.documents.models import DocumentMetadata, LabelLink
+from api.documents.models import DocumentMetadata, MentionedLabelLink
 from api.documents.schemas import CDNSource, Document, ExternalSource, GraphQuery
 from api.models import ItemResponse
 from api.state import State
@@ -32,7 +32,7 @@ CHILD_CONCEPT = Label(
     ],
 )
 
-CHILD_CONCEPT_LINK = LabelLink(
+CHILD_CONCEPT_LINK = MentionedLabelLink(
     id="concept::Q2",
     relationship="concept",
     mention_count=3,
@@ -51,7 +51,7 @@ async def _load(state: State, labels: StubLabelSearchEngine) -> None:
     await state.taxonomy._refresh()
 
 
-def _family(storage: StubDocumentMetadataStorage, document_labels: list[LabelLink]) -> None:
+def _family(storage: StubDocumentMetadataStorage, document_labels: list[MentionedLabelLink]) -> None:
     storage.add(
         DocumentMetadata(
             id="collection",
@@ -321,7 +321,7 @@ async def test_labels_take_their_type_and_value_from_the_taxonomy_and_unknown_on
     test_client: TestClient,
 ) -> None:
     await _load(state, labels)
-    unknown = LabelLink(id="concept::Q404", relationship="concept", mention_count=None)
+    unknown = MentionedLabelLink(id="concept::Q404", relationship="concept", mention_count=None)
     _family(document_metadata, document_labels=[CHILD_CONCEPT_LINK, unknown])
     document = _graph(test_client, "document_1", GraphQuery(include=[], taxonomy=[]))
     assert [(label.id, label.type, label.value) for label in document.labels] == [("concept::Q2", "concept", "Flooding")]
