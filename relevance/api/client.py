@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from fastapi.testclient import TestClient
 from httpx2 import Client
 
+from api.search.schemas import SearchResult
 from relevance.api.models import (
     DocumentsRequest,
     FilteredSearchRequest,
@@ -48,6 +49,11 @@ class SearchClient:
         """Search documents by relevance."""
         content = self._get("/search/documents", request)
         return SearchResponse[Document].model_validate_json(content)
+
+    def principals(self, request: DocumentsRequest) -> SearchResponse[SearchResult]:
+        """Search principals by relevance."""
+        content = self._get("/search/documents:search", request)
+        return SearchResponse[SearchResult].model_validate_json(content)
 
     def labels(self, request: SearchRequest) -> SearchResponse[LabelSearchResult]:
         """Search labels by relevance."""

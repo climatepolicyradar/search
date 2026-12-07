@@ -98,8 +98,7 @@ def _free_text(free_text: str) -> QueryPart:
     normalised = _normalize_currency_symbols(free_text)
     return QueryPart(
         clause=(
-            '(({totalTargetHits:2000, grammar.profile: "passage_analysis_kstem"}userInput(@query))'
-            ' or ({defaultIndex: "geographies"}userInput(@geo_query))'
+            '(({totalTargetHits:2000, grammar.profile: "passage_analysis_kstem"}userInput(@geo_query))'
             ' or ({defaultIndex: "identifiers"}userInput(@query)))'
         ),
         parameters={
@@ -158,6 +157,7 @@ class VespaDocumentSearchStorage:
             "presentation.summary": "search-exact" if bolding and parsed.phrases else "search",
             "offset": (pagination.page_token - 1) * pagination.page_size,
             "ranking.profile": "bm25-title-geo",
+            "input.query(title_weight)": 2.0,
             "presentation.bolding": bolding,
             "hits": pagination.page_size,
             "model.language": "en",
