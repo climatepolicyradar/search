@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from typing import cast
 
 import boto3
@@ -10,12 +10,14 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fastmcp import Client
 from hypothesis import find
 from hypothesis import strategies as st
 from moto import mock_aws
 from pydantic import AnyHttpUrl
 
 from api.main import create_app
+from api.mcp.server import build_server
 from api.state import State
 from api.utils import documents_engine
 from relevance_tests import TestResult
@@ -135,6 +137,13 @@ def test_client(app: FastAPI) -> Generator[TestClient, None]:
     something each test has to remember.
     """
     with TestClient(app=app, base_url="http://localhost") as client:
+        yield client
+
+
+@pytest.fixture(scope="function")
+async def mcp(state: State) -> AsyncGenerator[Client, None]:
+    """An in-memory client for the search MCP, over `state`."""
+    async with Client(build_server(lifespan=lambda _: nullcontext(state))) as client:
         yield client
 
 

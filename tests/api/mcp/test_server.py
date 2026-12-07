@@ -168,30 +168,6 @@ def test_shared_client_is_injected_not_an_argument_for_the_model():
         assert "httpx" not in tool.input_schema["properties"]
 
 
-def test_search_documents_returns_trimmed_hits(document_engine: MagicMock):
-    result = call("search_documents", {"query": "adaptation"})
-
-    assert result.structured_content is not None
-    (hit,) = result.structured_content["results"]
-    assert hit["id"] == "CCLW.document.1.0"
-    assert "labels" not in hit
-
-
-def test_search_documents_sends_limit_order_and_filters(document_engine: MagicMock):
-    call(
-        "search_documents", {"query": "adaptation", "geographies": ["KEN"], "limit": 5}
-    )
-
-    kwargs = document_engine.asearch.await_args.kwargs
-    assert kwargs["query"] == "adaptation"
-    assert kwargs["pagination"].page_size == 5
-    assert kwargs["pagination"].page_token == 1
-    assert [(order.field, order.direction) for order in kwargs["order_by"]] == [
-        ("relevance", "desc")
-    ]
-    assert kwargs["filters"] is not None
-
-
 def test_search_passages_without_documents_uses_search(passage_engine: MagicMock):
     call("search_passages", {"query": "adaptation", "categories": ["Law"]})
 
@@ -247,23 +223,6 @@ def test_missing_document_raises(document_engine: MagicMock):
     assert "search_documents" in str(exc.value)
 
 
-def test_limit_over_the_cap_is_rejected(document_engine: MagicMock):
-    with pytest.raises(ToolError):
-        call("search_documents", {"query": "adaptation", "limit": 26})
-    document_engine.asearch.assert_not_awaited()
-
-
-def test_unknown_response_area_is_rejected(document_engine: MagicMock):
-    with pytest.raises(ToolError):
-        call("search_documents", {"query": "flooding", "response_areas": ["Floods"]})
-    document_engine.asearch.assert_not_awaited()
-
-
-def test_unknown_category_is_rejected(document_engine: MagicMock):
-    with pytest.raises(ToolError):
-        call("search_documents", {"query": "adaptation", "categories": ["Blog"]})
-
-
 def vespa_error(status_code: int | None, cause: BaseException | None) -> VespaError:
     exc = VespaError("secret upstream detail", status_code=status_code)
     exc.__cause__ = cause
@@ -287,12 +246,12 @@ def vespa_error(status_code: int | None, cause: BaseException | None) -> VespaEr
     ids=["throttled", "down", "unreachable", "timeout", "bad-query", "500", "bad-json"],
 )
 def test_vespa_errors_only_suggest_retrying_when_it_could_help(
-    document_engine: MagicMock, error: VespaError, message: str
+    passage_engine: MagicMock, error: VespaError, message: str
 ):
-    document_engine.asearch.side_effect = error
+    passage_engine.asearch.side_effect = error
 
     with pytest.raises(ToolError) as exc:
-        call("search_documents", {"query": "adaptation"})
+        call("search_passages", {"query": "adaptation"})
 
     assert message in str(exc.value)
     assert "secret upstream detail" not in str(exc.value)
@@ -311,21 +270,11 @@ def test_search_topics_searches_concept_labels(label_engine: MagicMock):
     }
 
 
-def test_topics_reach_both_search_engines(
-    document_engine: MagicMock, passage_engine: MagicMock
-):
-    call("search_documents", {"query": "adaptation", "topics": ["Q1343"]})
+def test_topics_reach_the_passage_engine(passage_engine: MagicMock):
     call("search_passages", {"query": "adaptation", "topics": ["Q1343"]})
 
-    for engine in (document_engine, passage_engine):
-        filters = engine.asearch.await_args.kwargs["filters"]
-        assert "concept::Q1343" in filters.model_dump_json()
-
-
-def test_bad_filter_arg_tells_the_model_how_to_fix_it(document_engine: MagicMock):
-    with pytest.raises(ToolError, match="search_topics"):
-        call("search_documents", {"query": "adaptation", "topics": ["adaptation"]})
-    document_engine.asearch.assert_not_awaited()
+    filters = passage_engine.asearch.await_args.kwargs["filters"]
+    assert "concept::Q1343" in filters.model_dump_json()
 
 
 def test_call_log_records_successes_without_caplog_lowering_the_level():
@@ -334,13 +283,6 @@ def test_call_log_records_successes_without_caplog_lowering_the_level():
     server()
 
     assert logging.getLogger("api.mcp.middleware").isEnabledFor(logging.INFO)
-
-
-def test_search_documents_returns_one_result_per_law(document_engine: MagicMock):
-    call("search_documents", {"query": "adaptation"})
-
-    filters = document_engine.asearch.await_args.kwargs["filters"]
-    assert "status::Principal" in filters.model_dump_json()
 
 
 def test_search_passages_drops_repeats_across_versions(passage_engine: MagicMock):
@@ -404,67 +346,6 @@ def test_search_passages_drops_headings_and_page_furniture(
     assert [hit["text_block_id"] for hit in result.structured_content["results"]] == [
         "body"
     ]
-
-
-def test_full_page_of_documents_says_there_are_more(document_engine: MagicMock):
-    document_engine.asearch.return_value = ListResponse(
-        results=[make_document(id=f"doc.{number}") for number in range(2)],
-        total_size=None,
-        next_page_token=None,
-    )
-
-    full = call("search_documents", {"query": "climate law", "limit": 2})
-    partial = call("search_documents", {"query": "climate law", "limit": 3})
-
-    assert full.structured_content is not None
-    assert partial.structured_content is not None
-    assert full.structured_content["has_more"] is True
-    assert partial.structured_content["has_more"] is False
-
-
-@pytest.mark.parametrize(("total_size", "has_more"), [(2, False), (3, True)])
-def test_documents_has_more_uses_the_total_when_known(
-    document_engine: MagicMock, total_size: int, has_more: bool
-):
-    document_engine.asearch.return_value = ListResponse(
-        results=[make_document(id=f"doc.{number}") for number in range(2)],
-        total_size=total_size,
-        next_page_token=None,
-    )
-
-    result = call("search_documents", {"query": "climate law", "limit": 2})
-
-    assert result.structured_content is not None
-    assert result.structured_content["has_more"] is has_more
-
-
-def test_search_documents_sends_the_page(document_engine: MagicMock):
-    call("search_documents", {"query": "adaptation", "limit": 5, "page": 3})
-
-    pagination = document_engine.asearch.await_args.kwargs["pagination"]
-    assert (pagination.page_token, pagination.page_size) == (3, 5)
-
-
-@pytest.mark.parametrize(("total_size", "has_more"), [(4, False), (5, True)])
-def test_documents_has_more_counts_earlier_pages(
-    document_engine: MagicMock, total_size: int, has_more: bool
-):
-    document_engine.asearch.return_value = ListResponse(
-        results=[make_document(id=f"doc.{number}") for number in range(2)],
-        total_size=total_size,
-        next_page_token=None,
-    )
-
-    result = call("search_documents", {"query": "climate law", "limit": 2, "page": 2})
-
-    assert result.structured_content is not None
-    assert result.structured_content["has_more"] is has_more
-
-
-def test_page_below_one_is_rejected(document_engine: MagicMock):
-    with pytest.raises(ToolError):
-        call("search_documents", {"query": "adaptation", "page": 0})
-    document_engine.asearch.assert_not_awaited()
 
 
 def test_get_passage_returns_full_text_with_neighbours(passage_engine: MagicMock):
@@ -562,15 +443,11 @@ def test_get_passage_context_is_capped(passage_engine: MagicMock):
     passage_engine.aget_with_context.assert_not_awaited()
 
 
-def test_regions_reach_both_search_engines(
-    document_engine: MagicMock, passage_engine: MagicMock
-):
-    call("search_documents", {"query": "floods", "regions": ["Sub-Saharan Africa"]})
+def test_regions_reach_the_passage_engine(passage_engine: MagicMock):
     call("search_passages", {"query": "floods", "regions": ["Sub-Saharan Africa"]})
 
-    for engine in (document_engine, passage_engine):
-        filters = engine.asearch.await_args.kwargs["filters"]
-        assert "region::SSF" in filters.model_dump_json()
+    filters = passage_engine.asearch.await_args.kwargs["filters"]
+    assert "region::SSF" in filters.model_dump_json()
 
 
 def test_search_passages_has_no_response_areas_filter():
@@ -640,19 +517,6 @@ def test_document_ids_with_any_label_filter_is_refused(
             {"query": "adaptation", "document_ids": ["d"], **label_filter},
         )
     passage_engine.asearch_within.assert_not_awaited()
-
-
-def test_impossible_date_range_reaches_the_model(document_engine: MagicMock):
-    with pytest.raises(ToolError, match="Swap them"):
-        call(
-            "search_documents",
-            {
-                "query": "net zero",
-                "published_after": "2024-01-01",
-                "published_before": "2020-01-01",
-            },
-        )
-    document_engine.asearch.assert_not_awaited()
 
 
 FEEDBACK_LOGGER = "api.mcp.server"

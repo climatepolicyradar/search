@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import Depends
+from fastmcp.dependencies import Depends as McpDepends
 
 from api.filters import FILTERS_GRAMMAR_DESCRIPTION, _filters_dependency
 from api.search.service import SearchService
@@ -15,6 +16,7 @@ def _search_service(state: StateDep) -> SearchService:
 SearchServiceDep = Annotated[
     SearchService,
     Depends(_search_service),
+    McpDepends(_search_service),
 ]
 
 SearchFilterDep = Annotated[

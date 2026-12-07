@@ -25,11 +25,18 @@ async def search_documents(
     msm: MsmQuery = 0.0,
 ) -> SearchResponse[schemas.SearchResult]:
     """Searches principals, one result per thing you'd see on the page."""
-    return await service.search(
+    results = await service.search(
         pagination=page,
         order_by=order_by,
         filters=filters,
         bolding=bolding,
         query=query,
         msm=msm,
+    )
+    return SearchResponse[schemas.SearchResult](
+        total_pages=-(-results.total_size // page.page_size),
+        total_size=results.total_size,
+        page_size=page.page_size,
+        results=results.results,
+        page=page.page_token,
     )
