@@ -10,6 +10,9 @@ type Direction = Literal["parents", "children"]
 class LabelLink(ByNameModel):
     id: str
     relationship: str
+
+
+class MentionedLabelLink(LabelLink):
     mention_count: int | None = None
 
 
@@ -46,5 +49,5 @@ class DocumentMetadata(ByNameModel):
     parent_ids: list[str] = Field(default_factory=list)
     child_ids: list[str] = Field(default_factory=list)
     root_ids: list[str]
-    labels: list[LabelLink] = Field(default_factory=list)
+    labels: list[MentionedLabelLink] = Field(default_factory=list)
     events: list[Event] = Field(default_factory=list)

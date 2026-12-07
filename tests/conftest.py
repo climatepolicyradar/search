@@ -26,6 +26,7 @@ from search.testcase import RecallTestCase
 from tests.api.documents.storage import (
     StubDocumentMetadataStorage,
 )
+from tests.api.search.storage import StubDocumentSearchStorage
 from tests.common_strategies import (
     document_strategy,
     label_strategy,
@@ -98,6 +99,12 @@ def documents(state: State) -> StubDocumentSearchEngine:
 def document_metadata(state: State) -> StubDocumentMetadataStorage:
     """The storage behind the document graph, as the stub it is under test."""
     return cast(StubDocumentMetadataStorage, state.document_metadata)
+
+
+@pytest.fixture(scope="function")
+def document_search(state: State) -> StubDocumentSearchStorage:
+    """The storage behind document search, as the stub it is under test."""
+    return cast(StubDocumentSearchStorage, state.document_search)
 
 
 @pytest.fixture(scope="function")

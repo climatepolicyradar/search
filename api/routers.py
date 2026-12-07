@@ -15,6 +15,7 @@ from api.health import router as health_router
 from api.labels_taxonomy import labels_taxonomy
 from api.models import ItemResponse, SearchResponse
 from api.responses import ITEM_RESPONSES, SEARCH_RESPONSES
+from api.search.routes import router as search_router
 from api.settings import settings
 from api.sitemap.routes import router as sitemap_router
 from api.state import HttpxDep
@@ -48,6 +49,7 @@ router.include_router(health_router)
 router.include_router(taxonomy_router)
 router.include_router(sitemap_router)
 router.include_router(documents_router)
+router.include_router(search_router)
 
 LLMS_TXT_PATH = Path(__file__).parent / "llms.txt"
 

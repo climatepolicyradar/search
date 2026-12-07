@@ -5,6 +5,7 @@ import httpx2
 from pydantic import AnyHttpUrl
 
 from api.documents.service import DocumentService
+from api.search.service import SearchService
 from api.sitemap.storage import SitemapStorage
 from api.state import State
 from api.taxonomy.service import TaxonomyService
@@ -12,6 +13,7 @@ from search.engines.vespa_query.client import Settings
 from tests.api.documents.storage import (
     StubDocumentMetadataStorage,
 )
+from tests.api.search.storage import StubDocumentSearchStorage
 from tests.engines.dev_vespa.stub_documents_search_engine import (
     StubDocumentSearchEngine,
 )
@@ -47,6 +49,12 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         taxonomy=taxonomy,
     )
 
+    document_search = StubDocumentSearchStorage()
+    search_service = SearchService(
+        storage=document_search,
+        taxonomy=taxonomy,
+    )
+
     yield State(
         httpx=httpx,
         labels=labels,
@@ -55,4 +63,6 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         sitemap=sitemap,
         document_metadata=document_metadata,
         document_service=document_service,
+        document_search=document_search,
+        search_service=search_service,
     )
