@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "boto3>=1.44.18",
-  "fastapi[standard]>=0.143.3",
+  "fastapi[standard]>=0.165.1",
   "httpx2>=2.17.2",
   "posthog>=8.11.2",
   # @related: PREFECT_VERSION
