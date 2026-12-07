@@ -70,3 +70,12 @@ jobs:
         with:
           path: data/test_results/*.html
           archive: false
+
+  notify:
+    needs: relevance_test
+    uses: ./.github/workflows/notify-deploy-failure.yml
+    secrets: inherit
+    if: failure()
+    with:
+      environment: production
+      heading: relevance tests failed

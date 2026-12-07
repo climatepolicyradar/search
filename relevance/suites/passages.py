@@ -954,7 +954,7 @@ class PassagesWithinQuery(BaseModel):
     document_ids: list[str]
     msm: float = 0.0
     page_size: int = 20
-    rank_profile: str | None = None
+    rank_profile: str
 
 
 within = Dataset[PassagesWithinQuery, SearchResponse[Passage], dict[str, str]](
@@ -972,6 +972,7 @@ within.add_case(
         query="deforestation",
         topics=["Q1651"],  # target
         document_ids=["CCLW.family.9737.0"],
+        rank_profile="bm25_topic_boost",
     ),
     metadata={"category": "topic_concept_conjunction"},
     evaluators=[
