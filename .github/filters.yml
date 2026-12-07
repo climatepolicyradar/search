@@ -1,0 +1,37 @@
+# Which Pulumi project a change affects, shared by pull_request.yml and
+# merge_to_main.yml so the paths are defined once.
+#
+# A filter name is the `project` key of an entry in .github/projects.json (which
+# is also the Pulumi project name). Only the projects whose filter matched are
+# previewed on a pull request and deployed on a merge to main.
+#
+# `shared` is every file that can change the outcome for any project: this
+# manifest and the reusable deploy workflow. It is deliberately not a project of
+# its own. It leaves out the rest of .github/workflows/ and the root
+# pyproject.toml and uv.lock so that an unrelated change does not run a deploy
+# of every stack.
+
+shared: &shared
+  - .github/filters.yml
+  - .github/projects.json
+  - .github/workflows/pulumi_up.yml
+
+search:
+  # `infra/*`, not `infra/**`: the latter would also match
+  # infra/review-stack-shared-resources, which is a separate project.
+  - infra/*
+  - *shared
+
+search-review-stack-shared-resources:
+  - infra/review-stack-shared-resources/**
+  - *shared
+
+search-k6:
+  # k6/** rather than k6/infra/**: the load tests it provisions live next to
+  # the Pulumi program.
+  - k6/**
+  - *shared
+
+relevance:
+  - relevance/infra/**
+  - *shared
