@@ -55,7 +55,7 @@ dev = [
   "boto3-stubs[s3,ssm]>=1.44.12",
   "pulumiverse-grafana>=2.46.0",
   "pydantic-evals>=2.78.0",
-  "wandb[eval-table]>=0.31.2",
+  "wandb[eval-table]>=0.31.3",
 ]
 
 [tool.uv]
