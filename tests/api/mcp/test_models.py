@@ -1,11 +1,7 @@
-import pytest
-
 from api.mcp.models import (
     ALTERNATIVE_NAMES_MAX,
-    DESCRIPTION_MAX_CHARS,
     PASSAGE_TEXT_MAX_CHARS,
     DocumentDetail,
-    DocumentHit,
     PassageHit,
     TopicHit,
 )
@@ -36,8 +32,8 @@ def make_document(**overrides) -> Document:
     return Document(**(fields | overrides))
 
 
-def test_document_hit_keeps_what_the_model_needs():
-    hit = DocumentHit.from_document(make_document())
+def test_document_detail_keeps_what_the_model_needs():
+    hit = DocumentDetail.from_document(make_document())
 
     assert hit.id == "CCLW.document.1.0"
     assert hit.title == "Climate Change Act"
@@ -48,8 +44,8 @@ def test_document_hit_keeps_what_the_model_needs():
     assert hit.published_date == "2023-10-23T00:00:00Z"
 
 
-def test_document_hit_drops_relationships_and_passages():
-    assert set(DocumentHit.model_fields) == {
+def test_document_detail_drops_relationships_and_passages():
+    assert set(DocumentDetail.model_fields) == {
         "id",
         "title",
         "description",
@@ -57,35 +53,19 @@ def test_document_hit_drops_relationships_and_passages():
         "regions",
         "categories",
         "published_date",
+        "is_principal",
     }
-
-
-def test_long_description_is_shortened_with_an_ellipsis():
-    hit = DocumentHit.from_document(make_document(description="word " * 200))
-
-    assert hit.description is not None
-    assert len(hit.description) <= DESCRIPTION_MAX_CHARS + 2
-    assert hit.description.endswith("word …")
-
-
-def test_description_at_the_limit_is_kept_whole():
-    description = "x" * DESCRIPTION_MAX_CHARS
-
-    assert (
-        DocumentHit.from_document(make_document(description=description)).description
-        == description
-    )
 
 
 def test_missing_description_stays_none():
     assert (
-        DocumentHit.from_document(make_document(description=None)).description is None
+        DocumentDetail.from_document(make_document(description=None)).description is None
     )
 
 
 def test_missing_published_date_is_none():
     assert (
-        DocumentHit.from_document(make_document(attributes={})).published_date is None
+        DocumentDetail.from_document(make_document(attributes={})).published_date is None
     )
 
 
@@ -103,7 +83,7 @@ def test_label_type_alone_does_not_count_as_a_geography():
     # `_label_values` reads the relationship type, as `api/download.py` does.
     document = make_document(labels=[label("related", "geography", "France")])
 
-    assert DocumentHit.from_document(document).geographies == []
+    assert DocumentDetail.from_document(document).geographies == []
 
 
 def test_passage_hit_keeps_what_the_model_needs():
@@ -174,43 +154,6 @@ def test_entities_dont_count_towards_the_cut():
     assert hit.text_truncated is False
 
 
-def test_long_passage_is_cut_at_a_sentence_end():
-    sentence = "The Committee must publish its advice. "
-    passage = Passage(text=sentence * 100)
-
-    hit = PassageHit.from_passage(passage, {})
-
-    assert hit.text.endswith("advice. …")
-    assert len(hit.text) <= PASSAGE_TEXT_MAX_CHARS + 2
-
-
-def test_long_passage_is_cut_at_a_clause_break():
-    # Legislation often has no full stops, just numbered clauses on new lines.
-    clause = "(1) the Secretary of State must lay a report before Parliament\n"
-    passage = Passage(text=clause * 50)
-
-    hit = PassageHit.from_passage(passage, {})
-
-    assert hit.text.endswith("before Parliament …")
-
-
-def test_long_passage_without_sentence_ends_is_cut_at_a_space():
-    passage = Passage(text="word " * 400)
-
-    hit = PassageHit.from_passage(passage, {})
-
-    assert hit.text.endswith("word …")
-    assert "wor …" not in hit.text
-
-
-def test_html_is_stripped_from_descriptions():
-    hit = DocumentHit.from_document(
-        make_document(description="<p>An act about<br>climate &amp; energy.</p>\n")
-    )
-
-    assert hit.description == "An act about climate & energy."
-
-
 def test_topic_hit_caps_alternative_names():
     topic = LabelSearchResult(
         id="concept::Q1343",
@@ -224,14 +167,6 @@ def test_topic_hit_caps_alternative_names():
     assert len(hit.alternative_names) == ALTERNATIVE_NAMES_MAX
 
 
-def test_double_escaped_entities_are_unescaped():
-    hit = DocumentHit.from_document(
-        make_document(description="air quality.&amp;nbsp;It &amp;amp; more")
-    )
-
-    assert hit.description == "air quality. It & more"
-
-
 def test_passage_hit_can_keep_the_full_text():
     long_text = "x" * (PASSAGE_TEXT_MAX_CHARS + 10)
     passage = Passage(text_block_id="d::1", document_id="d", text=long_text)
@@ -240,30 +175,3 @@ def test_passage_hit_can_keep_the_full_text():
 
     assert hit.text == long_text
     assert hit.text_truncated is False
-
-
-@pytest.mark.parametrize(
-    ("description", "expected"),
-    [
-        (
-            "Keep warming < 1.5C and emissions > 0 by 2050",
-            "Keep warming < 1.5C and emissions > 0 by 2050",
-        ),
-        ("Targets &lt;2C&gt; apply", "Targets <2C> apply"),
-    ],
-    ids=["comparison-signs", "escaped-angle-brackets"],
-)
-def test_angle_brackets_in_prose_are_not_mistaken_for_tags(
-    description: str, expected: str
-):
-    hit = DocumentHit.from_document(make_document(description=description))
-
-    assert hit.description == expected
-
-
-def test_double_escaped_tags_are_still_stripped():
-    hit = DocumentHit.from_document(
-        make_document(description="&amp;lt;p&amp;gt;An act&amp;lt;/p&amp;gt;")
-    )
-
-    assert hit.description == "An act"

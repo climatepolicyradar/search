@@ -1,13 +1,13 @@
 """
 The search MCP: five read-only search tools, and a feedback tool.
 
-The search tools use the same engines as the REST API. Each checks its args,
-builds a filter, calls one engine method and trims the result. send_feedback
+The search tools use the same engines and services as the REST API. Each
+checks its args, builds a filter, makes one search and trims the result.
+search_documents lives with its domain in `api/search/mcp.py`. send_feedback
 logs what the user wants Climate Policy Radar to know.
 """
 
 from collections.abc import Iterable
-from datetime import date
 from typing import Annotated, Literal
 
 import httpx2
@@ -22,14 +22,11 @@ from api.mcp.filters import (
     Category,
     FilterArgError,
     Region,
-    ResponseArea,
     build_filter,
 )
 from api.mcp.middleware import CallLogMiddleware, ErrorMessageMiddleware
 from api.mcp.models import (
     DocumentDetail,
-    DocumentHit,
-    DocumentResults,
     FeedbackSent,
     PassageHit,
     PassageInContext,
@@ -40,6 +37,8 @@ from api.mcp.models import (
     title_id,
     worth_quoting,
 )
+from api.mcp.tools import DEFAULT_LIMIT, READ_ONLY, Limit
+from api.search.mcp import search_documents
 from api.settings import settings
 from api.state import HttpxDep
 from search.engines import OrderBy, Pagination
@@ -52,20 +51,12 @@ from search.engines.vespa_query.filters import FieldFilter, Filter
 from search.log import get_logger
 from search.passage import Passage
 
-DEFAULT_LIMIT = 10
-MAX_RESULTS = 25
-# Capped in the schema, so the model sees the max up front instead of being
-# cut off silently.
-Limit = Annotated[int, Field(ge=1, le=MAX_RESULTS)]
 # Passages are fetched with headroom, so dropping repeats and headings still
 # leaves `limit` results.
 PASSAGE_OVERFETCH = 2
 MAX_CONTEXT_PASSAGES = 3
 BY_RELEVANCE = [OrderBy(field="relevance", direction="desc")]
 
-READ_ONLY = mcp_types.ToolAnnotations(
-    read_only_hint=True, idempotent_hint=True, open_world_hint=False
-)
 # Not read-only, so Claude apps ask the user to approve sending it.
 SENDS_FEEDBACK = mcp_types.ToolAnnotations(
     read_only_hint=False,
@@ -136,62 +127,7 @@ def build_server(lifespan: LifespanCallable) -> FastMCP:
     mcp.add_middleware(CallLogMiddleware())
     mcp.add_middleware(ErrorMessageMiddleware())
 
-    @mcp.tool(description=descriptions.SEARCH_DOCUMENTS, annotations=READ_ONLY)
-    async def search_documents(
-        httpx: HttpxDep,
-        query: Annotated[str, Field(description=descriptions.QUERY)],
-        geographies: Annotated[
-            list[str] | None, Field(description=descriptions.GEOGRAPHIES)
-        ] = None,
-        regions: Annotated[
-            list[Region] | None, Field(description=descriptions.REGIONS)
-        ] = None,
-        categories: Annotated[
-            list[Category] | None, Field(description=descriptions.CATEGORIES)
-        ] = None,
-        response_areas: Annotated[
-            list[ResponseArea] | None, Field(description=descriptions.RESPONSE_AREAS)
-        ] = None,
-        topics: Annotated[
-            list[str] | None, Field(description=descriptions.TOPICS)
-        ] = None,
-        published_after: Annotated[
-            date | None, Field(description=descriptions.PUBLISHED_AFTER)
-        ] = None,
-        published_before: Annotated[
-            date | None, Field(description=descriptions.PUBLISHED_BEFORE)
-        ] = None,
-        limit: Annotated[
-            Limit, Field(description=descriptions.DOCUMENT_LIMIT)
-        ] = DEFAULT_LIMIT,
-        page: Annotated[int, Field(ge=1, description=descriptions.PAGE)] = 1,
-    ) -> DocumentResults:
-        engine = DevVespaDocumentSearchEngine(settings=settings, httpx=httpx)
-        results = await engine.asearch(
-            query=query,
-            pagination=Pagination(page_token=page, page_size=limit),
-            order_by=BY_RELEVANCE,
-            filters=build_filter(
-                geographies=geographies,
-                regions=regions,
-                categories=categories,
-                response_areas=response_areas,
-                topics=topics,
-                published_after=published_after,
-                published_before=published_before,
-                principals_only=True,
-            ),
-        )
-        return DocumentResults(
-            results=[
-                DocumentHit.from_document(document) for document in results.results
-            ],
-            has_more=(
-                results.total_size > page * limit
-                if results.total_size is not None
-                else len(results.results) >= limit
-            ),
-        )
+    mcp.add_tool(search_documents)
 
     @mcp.tool(description=descriptions.SEARCH_PASSAGES, annotations=READ_ONLY)
     async def search_passages(

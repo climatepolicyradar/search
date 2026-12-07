@@ -9,7 +9,7 @@ from fastmcp.exceptions import ToolError
 
 from api.mcp.filters import FilterArgError
 from api.mcp.middleware import CallLogMiddleware, ErrorMessageMiddleware
-from api.mcp.server import MAX_RESULTS, Limit
+from api.mcp.tools import MAX_RESULTS, Limit
 from search.engines import VespaError
 
 LOGGER = "api.mcp.middleware"

@@ -94,14 +94,11 @@ def build_filter(
     topics: list[str] | None = None,
     published_after: date | None = None,
     published_before: date | None = None,
-    principals_only: bool = False,
     for_passages: bool = False,
 ) -> Filter | None:
     """
     AND together one group per arg that is set, ORing the values within it.
 
-    :param principals_only: One result per law, policy or case, rather than
-        one per version or filing.
     :param for_passages: Match countries, regions and categories on the
         passage's document, since passages only carry topics themselves.
     :raises FilterArgError: When a geography or topic isn't a valid id, or
@@ -157,8 +154,6 @@ def build_filter(
         groups.append(_any([_label(f"topic::{area}") for area in response_areas]))
     if topics:
         groups.append(_any([_label(_topic_id(topic)) for topic in topics]))
-    if principals_only:
-        groups.append(_any([_label(PRINCIPAL_LABEL_ID)]))
     if published_after is not None:
         groups.append(_published("gte", datetime.combine(published_after, time.min)))
     if published_before is not None:

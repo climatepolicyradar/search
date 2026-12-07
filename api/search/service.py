@@ -2,7 +2,6 @@ import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
-from api.models import SearchResponse
 from api.search import schemas
 from api.search.models import SearchHit
 from api.search.storage import DocumentSearchStorage
@@ -48,7 +47,7 @@ class SearchService:
         pagination: Pagination,
         msm: float,
         bolding: bool,
-    ) -> SearchResponse[schemas.SearchResult]:
+    ) -> schemas.SearchResults:
         """Search the candidate_search_result schema, returning one page of results."""
         page = await self._storage.search(
             pagination=pagination,
@@ -62,10 +61,7 @@ class SearchService:
         free_text = _parse_query(query).free_text
         expansions = expansion_patterns(free_text) if bolding and free_text else []
 
-        return SearchResponse[schemas.SearchResult](
-            page=pagination.page_token,
-            page_size=pagination.page_size,
-            total_pages=-(-page.total_size // pagination.page_size),
+        return schemas.SearchResults(
             results=[self._result(hit=hit, expansions=expansions) for hit in page.hits],
             total_size=page.total_size,
         )
