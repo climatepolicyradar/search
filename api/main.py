@@ -21,11 +21,11 @@ from api.observability.src.api import (
     TelemetryConfig,
 )
 from api.routers import router
-from api.search.storage import UnsupportedFilter
 from api.search_metrics import SearchMetrics
 from api.settings import settings
 from api.state import State
 from api.taxonomy.service import TaxonomyNotLoadedError
+from api.vespa.query import UnsupportedFilter
 from search.engines import VespaError
 from search.log import get_logger
 
@@ -138,7 +138,7 @@ async def handle_base_url_required(request: Request, _exc: BaseUrlRequired) -> J
 
 
 async def handle_unsupported_filter(request: Request, exc: UnsupportedFilter) -> JSONResponse:
-    """Reject a search filtering on a field the candidate_search_result schema can't filter on."""
+    """Reject a search filtering on a field its schema can't filter on."""
     logger.warning(
         "Rejected: unsupported filter field=%r method=%s path=%s",
         exc.field,

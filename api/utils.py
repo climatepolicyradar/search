@@ -11,16 +11,12 @@ from search.engines.dev_vespa import (
     PASSAGE_SORT_API_FIELDS,
     DevVespaDocumentSearchEngine,
     DevVespaLabelSearchEngine,
-    DevVespaPassageSearchEngine,
 )
 from search.engines.dev_vespa.documents_search_engine import (
     DocumentSearchEngine,
 )
 from search.engines.dev_vespa.labels_search_engine import (
     LabelSearchEngine,
-)
-from search.engines.dev_vespa.passages_search_engine import (
-    DEFAULT_PASSAGE_RANK_PROFILE,
 )
 
 RankProfile = Literal["nativerank", "bm25_multiplicative", "unranked", "bm25_topic_boost"]
@@ -173,21 +169,6 @@ def documents_order_by(
                 ),
             )
     return clauses
-
-
-RankProfileQueryDep = Annotated[RankProfile | None, Query()]
-
-def passages_engine(
-        httpx: HttpxDep,
-        rank_profile: RankProfileQueryDep = None
-        ) -> DevVespaPassageSearchEngine:
-    return DevVespaPassageSearchEngine(
-        ranking_profile=rank_profile or DEFAULT_PASSAGE_RANK_PROFILE,
-        settings=settings,
-        httpx=httpx
-    )
-
-PassagesEngineDep = Annotated[DevVespaPassageSearchEngine, Depends(passages_engine)]
 
 
 def labels_engine(httpx: HttpxDep) -> DevVespaLabelSearchEngine:
