@@ -133,6 +133,19 @@ class DocumentService:
             selected=selected,
         )
 
+    async def get(self, document_id: str) -> schemas.Document | None:
+        """Fetch a document by id without its relations, or None when it doesn't exist."""
+        row = await self._storage.get(document_id)
+        if row is None:
+            return None
+
+        return self._document(
+            row=row,
+            paths=[],
+            rows_by_id={},
+            selected=None,
+        )
+
     def _related(
         self,
         direction: Direction,

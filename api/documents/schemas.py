@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -14,6 +15,7 @@ from pydantic import (
 )
 
 from api.documents.models import Direction
+from api.mcp.text import ShortText
 from api.taxonomy.models import TaxonomyNode
 
 
@@ -130,6 +132,10 @@ class Label(BaseModel):
     relationship: str
 
 
+def label_values(labels: Sequence[Label], relationship: str, types: set[str]) -> list[str]:
+    return [label.value for label in labels if label.relationship == relationship and label.type in types]
+
+
 class MentionedLabel(Label):
     mention_count: int | None
 
@@ -165,3 +171,26 @@ class Document(BaseModel):
     children: list[Document] | None
 
 
+class MCPDocument(BaseModel):
+    id: str
+    title: str | None
+    description: ShortText | None
+    geographies: list[str]
+    regions: list[str]
+    categories: list[str]
+    published_date: str | None
+    is_principal: bool
+
+    @classmethod
+    def from_document(cls, document: Document) -> Self:
+        """Trim a document to what a model needs, and say whether it's a Principal."""
+        return cls(
+            published_date=None if document.published_date is None else document.published_date.date().isoformat(),
+            geographies=label_values(document.labels, "geography", {"country", "subdivision"}),
+            categories=label_values(document.labels, "category", {"category"}),
+            regions=label_values(document.labels, "geography", {"region"}),
+            is_principal=document.type == "principal",
+            description=document.description,
+            title=document.title,
+            id=document.id,
+        )
