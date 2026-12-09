@@ -162,7 +162,7 @@ def _topic(wikibase_id: str) -> FieldFilter:
             ),
             f'!(document_import_id contains "{DOCUMENT_ID}")',
         ),
-        # Nested groups, as `TestCase.filters` produces for topics.
+        # Nested groups, as a topic filter produces.
         (
             Filter(
                 op="and",

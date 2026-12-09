@@ -5,6 +5,7 @@ import httpx2
 from pydantic import AnyHttpUrl
 
 from api.documents.service import DocumentService
+from api.labels.service import LabelService
 from api.passages.service import PassageService
 from api.search.service import SearchService
 from api.sitemap.storage import SitemapStorage
@@ -14,12 +15,12 @@ from search.engines.vespa_query.client import Settings
 from tests.api.documents.storage import (
     StubDocumentMetadataStorage,
 )
+from tests.api.labels.storage import StubLabelStorage
 from tests.api.passages.storage import StubPassageStorage
 from tests.api.search.storage import StubDocumentSearchStorage
 from tests.engines.dev_vespa.stub_documents_search_engine import (
     StubDocumentSearchEngine,
 )
-from tests.engines.dev_vespa.stub_labels_search_engine import StubLabelSearchEngine
 
 TEST_SETTINGS = Settings(
     vespa_endpoint=AnyHttpUrl("http://localhost:8080"),
@@ -35,10 +36,14 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
     By default everything is stubbed, so e.g. service level tests should
     have their own fixture that creates a real instance backed by its deps.
     """
-    labels = StubLabelSearchEngine()
+    label_storage = StubLabelStorage()
+    label_service = LabelService(
+        storage=label_storage,
+    )
+
     documents = StubDocumentSearchEngine()
     taxonomy = TaxonomyService(
-        labels=labels,
+        labels=label_service,
         documents=documents,
     )
     sitemap = SitemapStorage(
@@ -64,7 +69,8 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
 
     yield State(
         httpx=httpx,
-        labels=labels,
+        label_storage=label_storage,
+        label_service=label_service,
         documents=documents,
         taxonomy=taxonomy,
         sitemap=sitemap,

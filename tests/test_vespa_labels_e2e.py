@@ -17,6 +17,7 @@ import requests as req
 from polyfactory.factories.pydantic_factory import ModelFactory
 from vespa.application import Vespa
 
+from api.labels.storage import VespaLabelStorage
 from search.data_in_models import (
     Document,
     Label,
@@ -25,7 +26,6 @@ from search.data_in_models import (
 from search.engines import OrderBy, Pagination
 from search.engines.dev_vespa import (
     DevVespaDocumentSearchEngine,
-    DevVespaLabelSearchEngine,
     FieldFilter,
     Filter,
 )
@@ -602,12 +602,13 @@ async def test_label_search_returns_exact_match_first(vespa_app: Vespa, live_htt
         vespa_app, _taxonomy_vespa_label("category::Policy", "category", "Policy")
     )
 
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-    results = (await engine.asearch(
+    storage = VespaLabelStorage(settings=_TEST_SETTINGS, httpx=live_http_client)
+    results = (await storage.search(
         query="Law",
         pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="relevance", direction="desc")],
-    )).results
+        label_type=None,
+        filters=None,
+    )).hits
 
     assert results, "Expected at least one result"
     assert results[0].value == "Law"
@@ -625,12 +626,13 @@ async def test_label_search_excludes_inactive_labels(vespa_app: Vespa, live_http
         ),
     )
 
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-    results = (await engine.asearch(
+    storage = VespaLabelStorage(settings=_TEST_SETTINGS, httpx=live_http_client)
+    results = (await storage.search(
         query="Flood",
         pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="relevance", direction="desc")],
-    )).results
+        label_type=None,
+        filters=None,
+    )).hits
 
     result_ids = {label.id for label in results}
     assert "concept::Active Flood" in result_ids
@@ -650,16 +652,16 @@ async def test_label_search_excludes_inactive_labels_when_filtered(vespa_app: Ve
         ),
     )
 
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-    results = (await engine.asearch(
+    storage = VespaLabelStorage(settings=_TEST_SETTINGS, httpx=live_http_client)
+    results = (await storage.search(
         query=None,
         pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="relevance", direction="desc")],
+        label_type=None,
         filters=Filter(
             op="and",
             filters=[FieldFilter(field="type", op="contains", value="concept")],
         ),
-    )).results
+    )).hits
 
     result_ids = {label.id for label in results}
     assert "concept::Active Drought" in result_ids
@@ -675,16 +677,16 @@ async def test_label_field_filter_type_not_contains_returns_matching_type_only(
         vespa_app, _taxonomy_vespa_label("geography::Romania", "geography", "Romania")
     )
 
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-    results = (await engine.asearch(
+    storage = VespaLabelStorage(settings=_TEST_SETTINGS, httpx=live_http_client)
+    results = (await storage.search(
         query=None,
         pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="relevance", direction="desc")],
+        label_type=None,
         filters=Filter(
             op="and",
             filters=[FieldFilter(field="type", op="not_contains", value="category")],
         ),
-    )).results
+    )).hits
 
     result_ids = {label.id for label in results}
     assert "category::Law" not in result_ids
@@ -717,16 +719,16 @@ async def test_label_rewrite_rule_does_not_bypass_filters(
         _taxonomy_vespa_label(f"e2e-outside-{case_id}", outside_type, rewrite_text),
     )
 
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-    results = (await engine.asearch(
+    storage = VespaLabelStorage(settings=_TEST_SETTINGS, httpx=live_http_client)
+    results = (await storage.search(
         query=query,
         pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="relevance", direction="desc")],
+        label_type=None,
         filters=Filter(
             op="and",
             filters=[FieldFilter(field="type", op="contains", value=inside_type)],
         ),
-    )).results
+    )).hits
 
     ids = {label.id for label in results}
     assert ids == set(), (
@@ -760,11 +762,11 @@ async def test_label_filter_by_nested_relationship_and_parent_id(vespa_app: Vesp
     for label in (subconcept, wrong_relationship, wrong_parent):
         _feed_label(vespa_app, label)
 
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-    results = (await engine.asearch(
+    storage = VespaLabelStorage(settings=_TEST_SETTINGS, httpx=live_http_client)
+    results = (await storage.search(
         query=None,
         pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="relevance", direction="desc")],
+        label_type=None,
         filters=Filter(
             op="and",
             filters=[
@@ -776,7 +778,7 @@ async def test_label_filter_by_nested_relationship_and_parent_id(vespa_app: Vesp
                 ),
             ],
         ),
-    )).results
+    )).hits
 
     result_ids = {label.id for label in results}
     assert "category::Annex I" in result_ids
@@ -803,11 +805,11 @@ async def test_label_filter_same_element_excludes_split_relationships(vespa_app:
     )
     _feed_label(vespa_app, split)
 
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-    results = (await engine.asearch(
+    storage = VespaLabelStorage(settings=_TEST_SETTINGS, httpx=live_http_client)
+    results = (await storage.search(
         query=None,
         pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="relevance", direction="desc")],
+        label_type=None,
         filters=Filter(
             op="and",
             filters=[
@@ -819,83 +821,9 @@ async def test_label_filter_same_element_excludes_split_relationships(vespa_app:
                 ),
             ],
         ),
-    )).results
+    )).hits
 
     assert "category::Split" not in {label.id for label in results}
-
-
-@pytest.mark.xfail(
-    reason="order_by is a no-op for labels (test_dev_vespa.py::"
-    "test_label_search_engine_applies_order_by_to_request_body). Remove xfail "
-    "once it actually sorts results.",
-    strict=True,
-    raises=AssertionError,
-)
-async def test_label_search_order_by_value_ascending_sorts_real_results(vespa_app: Vespa, live_http_client: httpx2.AsyncClient):
-    _feed_label(vespa_app, _taxonomy_vespa_label("category::Zebra", "category", "Zebra"))
-    _feed_label(vespa_app, _taxonomy_vespa_label("category::Apple", "category", "Apple"))
-    _feed_label(vespa_app, _taxonomy_vespa_label("category::Mango", "category", "Mango"))
-
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-
-    # With query=None every label ties on relevance=0, so Vespa's tie-break
-    # order is unspecified and could coincidentally already be ascending by
-    # `value` - that would let this test pass even with order_by as a no-op.
-    # Assert the *unordered* baseline isn't ascending first, so a pass below
-    # is only possible via a real order_by implementation.
-    unordered_values = [
-        label.value
-        for label in (await engine.asearch(
-            query=None,
-            pagination=Pagination(page_token=1, page_size=10),
-            order_by=[],
-        )).results
-    ]
-    assert unordered_values != ["Apple", "Mango", "Zebra"]
-
-    results = (await engine.asearch(
-        query=None,
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="value", direction="asc")],
-    )).results
-
-    assert [label.value for label in results] == ["Apple", "Mango", "Zebra"]
-
-
-@pytest.mark.xfail(
-    reason="Descending counterpart to test_label_search_order_by_value_"
-    "ascending_sorts_real_results - keep both so a future fix that reads the "
-    "sort field but hardcodes/ignores `direction` doesn't pass by accident.",
-    strict=True,
-    raises=AssertionError,
-)
-async def test_label_search_order_by_value_descending_sorts_real_results(vespa_app: Vespa, live_http_client: httpx2.AsyncClient):
-    _feed_label(vespa_app, _taxonomy_vespa_label("category::Zebra", "category", "Zebra"))
-    _feed_label(vespa_app, _taxonomy_vespa_label("category::Apple", "category", "Apple"))
-    _feed_label(vespa_app, _taxonomy_vespa_label("category::Mango", "category", "Mango"))
-
-    engine = DevVespaLabelSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-
-    # See test_label_search_order_by_value_ascending_sorts_real_results: with
-    # query=None every label ties on relevance=0, so the unordered baseline
-    # must be checked first to rule out a coincidental descending tie-break.
-    unordered_values = [
-        label.value
-        for label in (await engine.asearch(
-            query=None,
-            pagination=Pagination(page_token=1, page_size=10),
-            order_by=[],
-        )).results
-    ]
-    assert unordered_values != ["Zebra", "Mango", "Apple"]
-
-    results = (await engine.asearch(
-        query=None,
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="value", direction="desc")],
-    )).results
-
-    assert [label.value for label in results] == ["Zebra", "Mango", "Apple"]
 
 
 # endregion Labels schema

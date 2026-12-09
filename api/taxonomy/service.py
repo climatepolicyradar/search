@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 from opentelemetry import trace
 
+from api.labels.service import LabelService
 from api.taxonomy.models import (
     LabelNode,
     TaxonomyNode,
@@ -17,7 +18,6 @@ from api.taxonomy.models import (
     tree,
 )
 from search.engines.dev_vespa.documents_search_engine import DocumentSearchEngine
-from search.engines.dev_vespa.labels_search_engine import LabelSearchEngine
 from search.engines.vespa_query.filters import Filter
 
 tracer = trace.get_tracer(__name__)
@@ -48,7 +48,7 @@ def _nodes(roots: list[LabelNode]) -> dict[str, LabelNode]:
 class TaxonomyService:
     def __init__(
         self,
-        labels: LabelSearchEngine,
+        labels: LabelService,
         documents: DocumentSearchEngine,
     ) -> None:
         self._loaded: Loaded | None = None
@@ -87,7 +87,7 @@ class TaxonomyService:
 
     async def _refresh(self) -> None:
         with tracer.start_as_current_span("taxonomy.refresh") as span:
-            fetched = await self._labels.all_labels()
+            fetched = await self._labels.all()
             roots = tree(merge(taxonomy, fetched))
             loaded = Loaded(
                 roots=roots,

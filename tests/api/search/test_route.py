@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from api.documents.models import LabelLink
 from api.documents.schemas import Label
+from api.labels.models import VespaLabel
 from api.models import SearchResponse
 from api.search.models import SearchHit
 from api.search.schemas import SearchResult
@@ -13,15 +14,12 @@ from api.state import State
 from api.vespa.query import UnsupportedFilter
 from search.engines import VespaError
 from search.engines.vespa_query.filters import Filter
-from search.label import LabelSearchResult
+from tests.api.labels.storage import StubLabelStorage
 from tests.api.search.storage import StubDocumentSearchStorage
-from tests.engines.dev_vespa.stub_labels_search_engine import StubLabelSearchEngine
 
 
-async def _load_climate_concept(state: State, labels: StubLabelSearchEngine) -> None:
-    labels.add_all_labels_response(
-        [LabelSearchResult(id="concept::Q1", type="concept", value="Climate", labels=[], alternative_labels=[])]
-    )
+async def _load_climate_concept(state: State, label_storage: StubLabelStorage) -> None:
+    label_storage.add(VespaLabel(id="concept::Q1", type="concept", value="Climate"))
     await state.taxonomy._refresh()
 
 
@@ -39,11 +37,11 @@ def _deflate(text: str) -> str:
 
 async def test_labels_come_back_with_their_taxonomy_type_and_value(
     state: State,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
     document_search: StubDocumentSearchStorage,
     test_client: TestClient,
 ) -> None:
-    await _load_climate_concept(state, labels)
+    await _load_climate_concept(state, label_storage)
     link = LabelLink(id="concept::Q1", relationship="concept")
     document_search.add(SearchHit(id="a", type="principal", published_date=1577836800, created_at=1577923200, labels=[link]))
     result = _search(test_client, {}).results[0]
@@ -53,11 +51,11 @@ async def test_labels_come_back_with_their_taxonomy_type_and_value(
 
 async def test_labels_missing_from_the_taxonomy_are_dropped(
     state: State,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
     document_search: StubDocumentSearchStorage,
     test_client: TestClient,
 ) -> None:
-    await _load_climate_concept(state, labels)
+    await _load_climate_concept(state, label_storage)
     unknown = LabelLink(id="concept::Q404", relationship="concept")
     document_search.add(SearchHit(id="a", type="principal", labels=[unknown]))
     assert _search(test_client, {}).results[0].labels == []

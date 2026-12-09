@@ -37,7 +37,6 @@ jobs:
             run-test:
               - 'api/**'
               - 'relevance/**'
-              - 'relevance_tests/**'
               - 'search/**'
               - 'tests/**'
               - 'vespa/**'
@@ -55,7 +54,6 @@ jobs:
               - 'uv.lock'
               - 'online_metrics/**'
               - 'relevance/**'
-              - 'relevance_tests/**'
               - 'search/vespa/**'
             run-vespa-feeder-deploy:
               - 'vespa-feeder/**'

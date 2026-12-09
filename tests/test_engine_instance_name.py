@@ -5,7 +5,6 @@ import pytest
 
 from search.engines.dev_vespa import (
     DevVespaDocumentSearchEngine,
-    DevVespaLabelSearchEngine,
     DevVespaPassageSearchEngine,
     Settings,
 )
@@ -93,16 +92,3 @@ def test_document_engine_id_factors_in_topic_weight(http_client: httpx2.AsyncCli
 
     assert on.name == off.name == "DevVespaDocumentSearchEngine"
     assert on.id != off.id
-
-
-def test_engines_without_parameters_are_unchanged(http_client: httpx2.AsyncClient):
-    """An engine with no tuning parameters keeps its old id."""
-    engine = DevVespaLabelSearchEngine(
-        settings=Settings(
-            vespa_endpoint="http://localhost:8080",  # type: ignore[arg-type]
-            vespa_read_token="token",  # nosec B106
-        ),
-        httpx=http_client,
-    )
-    assert engine.parameters == {}
-    assert engine.id == generate_id(str(engine))

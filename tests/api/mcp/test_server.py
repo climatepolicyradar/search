@@ -17,7 +17,6 @@ from fastmcp.exceptions import ToolError
 from api.mcp.middleware import FILTER_ARGS
 from api.mcp.server import build_server
 from search.engines import ListResponse
-from search.label import LabelSearchResult
 from tests.api.mcp.test_models import make_document
 from tests.state import stub_state
 
@@ -41,25 +40,6 @@ def document_engine() -> Iterator[MagicMock]:
             )
         )
         engine.aget = AsyncMock(return_value=make_document())
-        engine_cls.return_value = engine
-        yield engine
-
-
-@pytest.fixture
-def label_engine() -> Iterator[MagicMock]:
-    with patch("api.mcp.server.DevVespaLabelSearchEngine") as engine_cls:
-        engine = MagicMock()
-        topic = LabelSearchResult(
-            id="concept::Q1343",
-            type="concept",
-            value="adaptation finance",
-            alternative_labels=["climate adaptation funding"],
-        )
-        engine.asearch = AsyncMock(
-            return_value=ListResponse(
-                results=[topic], total_size=1, next_page_token=None
-            )
-        )
         engine_cls.return_value = engine
         yield engine
 
@@ -149,19 +129,6 @@ def test_missing_document_raises(document_engine: MagicMock):
         call("get_document", {"document_id": "missing"})
 
     assert "search_documents" in str(exc.value)
-
-
-def test_search_topics_searches_concept_labels(label_engine: MagicMock):
-    result = call("search_topics", {"query": "adaptation finance"})
-
-    assert label_engine.asearch.await_args.kwargs["label_type"] == "concept"
-    assert result.structured_content is not None
-    (hit,) = result.structured_content["results"]
-    assert hit == {
-        "id": "concept::Q1343",
-        "name": "adaptation finance",
-        "alternative_names": ["climate adaptation funding"],
-    }
 
 
 def test_call_log_records_successes_without_caplog_lowering_the_level():
