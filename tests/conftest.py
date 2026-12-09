@@ -20,11 +20,8 @@ from api.main import create_app
 from api.mcp.server import build_server
 from api.state import State
 from api.utils import documents_engine
-from relevance_tests import TestResult
 from search import Primitive
 from search.engines.vespa_query.client import Settings
-from search.identifiers import generate_id
-from search.testcase import RecallTestCase
 from tests.api.documents.storage import (
     StubDocumentMetadataStorage,
 )
@@ -277,58 +274,3 @@ def generate_labels():
         return _generate_items(label_strategy, count)
 
     return _generate
-
-
-@pytest.fixture
-def simple_test_case():
-    """
-    Create a simple TestCase for testing.
-
-    :return: A TestCase instance with basic search parameters
-    :rtype: TestCase
-    """
-    return RecallTestCase(
-        search_terms="climate change",
-        expected_result_ids=["pdhcqueu"],
-        description="Test case for climate change search",
-    )
-
-
-@pytest.fixture
-def another_test_case():
-    """
-    Create a different TestCase for testing comparisons.
-
-    :return: A TestCase instance with different parameters than simple_test_case
-    :rtype: TestCase
-    """
-    return RecallTestCase(
-        search_terms="flood risk",
-        expected_result_ids=["abcdwxyz"],
-        description="Test case for flood risk search",
-    )
-
-
-@pytest.fixture
-def simple_test_result(simple_test_case, test_labels):
-    """
-    Create a simple TestResult for testing.
-
-    Uses a fixed search engine ID and test labels for consistent test behavior.
-
-    :param simple_test_case: A simple test case fixture
-    :type simple_test_case: TestCase
-    :param test_labels: List of test label objects
-    :type test_labels: list[Label]
-    :return: A TestResult instance
-    :rtype: TestResult[Label]
-    """
-    # Create a deterministic engine ID for testing
-    engine_id = generate_id("JSONLabelSearchEngine")
-
-    return TestResult(
-        test_case=simple_test_case,
-        status="passed",
-        search_engine_id=engine_id,
-        search_results=test_labels[:3],  # Use first 3 labels
-    )

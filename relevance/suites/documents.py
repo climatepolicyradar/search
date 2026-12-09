@@ -573,6 +573,24 @@ dataset.add_case(
     evaluators=[Recall(expected=["UNFCCC.document.i00004848.n0000"], k=20)],
 )
 
+# problem - msm checks one field at a time: "brazil" is in the title, the
+#           phrase only in passages.
+# solution - None yet. Not expected to pass.
+dataset.add_case(
+    name="brazil nature based solutions",
+    inputs=DocumentQuery(query="brazil nature based solutions"),
+    metadata={"category": "query rewrites"},
+    evaluators=[
+        Recall(
+            expected=[
+                # Brazil's Adaptation Climate Plan: Sectoral Plan for Transports
+                "CCLW.family.i00009503.n0000",
+            ],
+            k=20,
+        ),
+    ],
+)
+
 dataset.add_case(
     name="climate finance",
     inputs=DocumentQuery(query="climate finance", topics=["Q1343"]),
@@ -631,6 +649,16 @@ comparisons.add_case(
     evaluators=[Overlap(k=5)],
 )
 
+# problem - the index keeps "NDC's" as its own word.
+# solution - strip possessives in the index profiles (reindex). Not expected to pass.
+for query in ["NDC", "UNFCCC"]:
+    comparisons.add_case(
+        name=f"{query}'s",
+        inputs=QueryPair(query=f"{query}'s", other=query),
+        metadata={"category": "possessives"},
+        evaluators=[Overlap(k=20, threshold=0.8)],
+    )
+
 # These pass at msm 0.7 but fail at msm 0 (FUS-421). The two word query needs msm
 # above 0.5 and the three word query above 0.67, or they still match documents
 # missing one of their words
@@ -647,6 +675,17 @@ comparisons.add_case(
     metadata={"category": "over-broad results"},
     evaluators=[Narrows()],
 )
+
+# A rewrite whose alternatives count as separate terms under msm can make the
+# unquoted search match fewer documents than the quoted one. "loss and damage" has
+# no rewrite rule; the other two do.
+for query in ["nature based solutions", "loss and damage", "ndc"]:
+    comparisons.add_case(
+        name=f'"{query}"',
+        inputs=QueryPair(query=f'"{query}"', other=query),
+        metadata={"category": "query rewrites"},
+        evaluators=[Narrows()],
+    )
 
 
 def run_pair(
