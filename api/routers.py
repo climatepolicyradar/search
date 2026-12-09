@@ -9,9 +9,10 @@ from pydantic import HttpUrl
 
 from api.documents.routes import router as documents_router
 from api.download import Column, fetch_csv
-from api.filters import DocumentsFilterDep, LabelsFilterDep
+from api.filters import DocumentsFilterDep
 from api.geographies_taxonomy import geographies_taxonomy
 from api.health import router as health_router
+from api.labels.routes import router as labels_router
 from api.labels_taxonomy import labels_taxonomy
 from api.models import ItemResponse, SearchResponse
 from api.passages.routes import router as passages_router
@@ -23,10 +24,8 @@ from api.state import HttpxDep
 from api.taxonomy.route import router as taxonomy_router
 from api.utils import (
     DocumentsEngineDep,
-    LabelsEngineDep,
     MsmQuery,
     documents_order_by,
-    order_by,
     pagination,
 )
 from search.data_in_models import Document
@@ -36,7 +35,6 @@ from search.engines.dev_vespa import (
     _DEFAULT_MSM,
     DevVespaDocumentSearchEngine,
 )
-from search.label import LabelSearchResult
 from search.log import get_logger
 
 logger = get_logger(__name__)
@@ -49,6 +47,7 @@ router.include_router(sitemap_router)
 router.include_router(documents_router)
 router.include_router(search_router)
 router.include_router(passages_router)
+router.include_router(labels_router)
 
 LLMS_TXT_PATH = Path(__file__).parent / "llms.txt"
 
@@ -203,69 +202,6 @@ async def read_documents(
         previous_page=None,
         results=results.results,
         debug_info=engine.last_debug_info if debug else None,
-    )
-
-
-@router.get(
-    "/labels",
-    response_model=SearchResponse[LabelSearchResult],
-    responses=SEARCH_RESPONSES,
-)
-async def read_labels(
-    filters: LabelsFilterDep,
-    engine: LabelsEngineDep,
-    query: str | None = Query(None, description="What are you looking for?"),
-    type: str | None = None,
-    pagination: Pagination = Depends(pagination),
-    order_by: list[OrderBy] = Depends(order_by),
-):
-    logger.info(
-        "Searching labels "
-        "(query=%r, label_type=%r, page_token=%s, page_size=%s, "
-        "filters_present=%s)",
-        query,
-        type,
-        pagination.page_token,
-        pagination.page_size,
-        filters is not None,
-    )
-
-    try:
-        results = await engine.asearch(
-            query=query,
-            filters=filters,
-            pagination=pagination,
-            order_by=order_by,
-            label_type=type,
-        )
-    except Exception:
-        logger.exception(
-            "Error: label search request failed "
-            "(query=%r, label_type=%r, page_token=%s, page_size=%s)",
-            query,
-            type,
-            pagination.page_token,
-            pagination.page_size,
-        )
-        raise
-
-    logger.info(
-        "Success: label search request completed "
-        "(query=%r, label_type=%r, results=%s, total_size=%s)",
-        query,
-        type,
-        len(results.results),
-        results.total_size,
-    )
-
-    return SearchResponse[LabelSearchResult](
-        total_size=results.total_size,
-        page=0,
-        page_size=0,
-        total_pages=0,
-        next_page=None,
-        previous_page=None,
-        results=results.results,
     )
 
 

@@ -12,6 +12,8 @@ from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 
 from api.documents.service import DocumentService
 from api.documents.storage import DocumentMetadataStorage, VespaDocumentMetadataStorage
+from api.labels.service import LabelService
+from api.labels.storage import LabelStorage, VespaLabelStorage
 from api.passages.service import PassageService
 from api.passages.storage import PassageStorage, VespaPassageStorage
 from api.search.service import SearchService
@@ -19,18 +21,15 @@ from api.search.storage import DocumentSearchStorage, VespaDocumentSearchStorage
 from api.settings import settings
 from api.sitemap.storage import SitemapStorage
 from api.taxonomy.service import TaxonomyService
-from search.engines.dev_vespa import (
-    DevVespaDocumentSearchEngine,
-    DevVespaLabelSearchEngine,
-)
+from search.engines.dev_vespa import DevVespaDocumentSearchEngine
 from search.engines.dev_vespa.documents_search_engine import DocumentSearchEngine
-from search.engines.dev_vespa.labels_search_engine import LabelSearchEngine
 
 
 @dataclass(frozen=True, kw_only=True)
 class State:
     httpx: httpx2.AsyncClient
-    labels: LabelSearchEngine
+    label_storage: LabelStorage
+    label_service: LabelService
     documents: DocumentSearchEngine
     taxonomy: TaxonomyService
     sitemap: SitemapStorage
@@ -52,9 +51,13 @@ class State:
         async with httpx2.AsyncClient(http2=True) as client:
             HTTPX2ClientInstrumentor.instrument_client(client)  # pyright: ignore[reportArgumentType]
 
-            labels = DevVespaLabelSearchEngine(
+            label_storage = VespaLabelStorage(
                 settings=settings,
                 httpx=client,
+            )
+
+            label_service = LabelService(
+                storage=label_storage,
             )
 
             documents = DevVespaDocumentSearchEngine(
@@ -64,7 +67,7 @@ class State:
 
             taxonomy = TaxonomyService(
                 documents=documents,
-                labels=labels,
+                labels=label_service,
             )
 
             sitemap = SitemapStorage(
@@ -103,7 +106,8 @@ class State:
 
             state = cls(
                 httpx=client,
-                labels=labels,
+                label_storage=label_storage,
+                label_service=label_service,
                 documents=documents,
                 taxonomy=taxonomy,
                 sitemap=sitemap,

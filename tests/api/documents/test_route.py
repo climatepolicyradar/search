@@ -2,34 +2,27 @@ from fastapi.testclient import TestClient
 
 from api.documents.models import DocumentMetadata, MentionedLabelLink
 from api.documents.schemas import CDNSource, Document, ExternalSource, GraphQuery
+from api.labels.models import VespaLabel, VespaLabelRelationship
 from api.models import ItemResponse
 from api.state import State
 from api.taxonomy.models import TaxonomyNode
-from search.data_in_models import Label, LabelRelationship
-from search.label import LabelSearchResult
 from tests.api.documents.storage import (
     StubDocumentMetadataStorage,
 )
 from tests.api.fetch import get
-from tests.engines.dev_vespa.stub_labels_search_engine import StubLabelSearchEngine
+from tests.api.labels.storage import StubLabelStorage
 
-PARENT_CONCEPT = Label(
+PARENT_CONCEPT = VespaLabel(
     id="concept::Q1",
     type="concept",
     value="Climate",
-    labels=[],
 )
 
-CHILD_CONCEPT = Label(
+CHILD_CONCEPT = VespaLabel(
     id="concept::Q2",
     type="concept",
     value="Flooding",
-    labels=[
-        LabelRelationship(
-            type="subconcept_of",
-            value=PARENT_CONCEPT,
-        ),
-    ],
+    labels=[VespaLabelRelationship(relationship="subconcept_of", id="concept::Q1", type="concept", value="Climate")],
 )
 
 CHILD_CONCEPT_LINK = MentionedLabelLink(
@@ -41,13 +34,8 @@ CHILD_CONCEPT_LINK = MentionedLabelLink(
 CONCEPTS = ["concept::*/**"]
 
 
-async def _load(state: State, labels: StubLabelSearchEngine) -> None:
-    labels.add_all_labels_response(
-        [
-            LabelSearchResult.model_validate({**label.model_dump(), "alternative_labels": []})
-            for label in [PARENT_CONCEPT, CHILD_CONCEPT]
-        ]
-    )
+async def _load(state: State, label_storage: StubLabelStorage) -> None:
+    label_storage.add(PARENT_CONCEPT, CHILD_CONCEPT)
     await state.taxonomy._refresh()
 
 
@@ -208,11 +196,11 @@ def test_source_is_the_cdn_copy_then_the_source_url_then_nothing(
 
 async def test_a_child_with_no_row_is_skipped(
     document_metadata: StubDocumentMetadataStorage,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
     state: State,
     test_client: TestClient,
 ) -> None:
-    await _load(state, labels)
+    await _load(state, label_storage)
     document_metadata.add(
         DocumentMetadata(
             id="principal",
@@ -239,11 +227,11 @@ async def test_a_child_with_no_row_is_skipped(
 
 async def test_counts_roll_up_from_descendants_include_does_not_reach(
     document_metadata: StubDocumentMetadataStorage,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
     state: State,
     test_client: TestClient,
 ) -> None:
-    await _load(state, labels)
+    await _load(state, label_storage)
     _family(document_metadata, document_labels=[CHILD_CONCEPT_LINK])
     document = _graph(test_client, "collection", GraphQuery(taxonomy=CONCEPTS))
     assert _counts(document.taxonomy) == {"concept::Q1": 0, "concept::Q2": 2}
@@ -251,11 +239,11 @@ async def test_counts_roll_up_from_descendants_include_does_not_reach(
 
 async def test_each_returned_node_counts_its_own_subtree(
     document_metadata: StubDocumentMetadataStorage,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
     state: State,
     test_client: TestClient,
 ) -> None:
-    await _load(state, labels)
+    await _load(state, label_storage)
     _family(document_metadata, document_labels=[CHILD_CONCEPT_LINK])
     document = _graph(test_client, "principal", GraphQuery(include=[["children"]], taxonomy=CONCEPTS))
     assert document.children is not None
@@ -265,11 +253,11 @@ async def test_each_returned_node_counts_its_own_subtree(
 
 async def test_a_label_repeated_on_one_document_counts_once(
     document_metadata: StubDocumentMetadataStorage,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
     state: State,
     test_client: TestClient,
 ) -> None:
-    await _load(state, labels)
+    await _load(state, label_storage)
     document_metadata.add(
         DocumentMetadata(
             id="document_1",
@@ -286,11 +274,11 @@ async def test_a_label_repeated_on_one_document_counts_once(
 
 async def test_a_cycle_is_rolled_up_once(
     document_metadata: StubDocumentMetadataStorage,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
     state: State,
     test_client: TestClient,
 ) -> None:
-    await _load(state, labels)
+    await _load(state, label_storage)
     document_metadata.add(
         DocumentMetadata(
             id="principal",
@@ -316,11 +304,11 @@ async def test_a_cycle_is_rolled_up_once(
 
 async def test_labels_take_their_type_and_value_from_the_taxonomy_and_unknown_ones_are_dropped(
     document_metadata: StubDocumentMetadataStorage,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
     state: State,
     test_client: TestClient,
 ) -> None:
-    await _load(state, labels)
+    await _load(state, label_storage)
     unknown = MentionedLabelLink(id="concept::Q404", relationship="concept", mention_count=None)
     _family(document_metadata, document_labels=[CHILD_CONCEPT_LINK, unknown])
     document = _graph(test_client, "document_1", GraphQuery(include=[], taxonomy=[]))

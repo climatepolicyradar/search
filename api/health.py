@@ -11,6 +11,8 @@ import httpx2
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
+from api.labels.deps import LabelServiceDep
+from api.labels.service import LabelService
 from api.mcp.filters import build_filter
 from api.passages.deps import PassageServiceDep
 from api.passages.service import PassageService
@@ -20,10 +22,7 @@ from api.state import HttpxDep
 from api.taxonomy.deps import TaxonomyServiceDep
 from api.taxonomy.service import TaxonomyService
 from search.engines import OrderBy, Pagination, VespaError
-from search.engines.dev_vespa import (
-    DevVespaDocumentSearchEngine,
-    DevVespaLabelSearchEngine,
-)
+from search.engines.dev_vespa import DevVespaDocumentSearchEngine
 from search.engines.vespa_query.client import API_TIMEOUT, send_with_retry
 from search.log import get_logger
 
@@ -110,11 +109,12 @@ async def probe_documents_get(client: httpx2.AsyncClient) -> None:
         )
 
 
-async def probe_labels_search(client: httpx2.AsyncClient) -> None:
-    await DevVespaLabelSearchEngine(settings=settings, httpx=client).asearch(
-        query=PROBE_QUERY,
+async def probe_labels_search(service: LabelService) -> None:
+    await service.search(
         pagination=PROBE_PAGINATION,
-        order_by=PROBE_ORDER_BY,
+        query=PROBE_QUERY,
+        label_type=None,
+        filters=None,
     )
 
 
@@ -143,12 +143,13 @@ def probes(
     http: HttpxDep,
     taxonomy: TaxonomyServiceDep,
     passages: PassageServiceDep,
+    labels: LabelServiceDep,
 ) -> dict[str, Probe]:
     return {
         "vespa": partial(probe_vespa, http),
         "documents.search": partial(probe_documents_search, http),
         "documents.get": partial(probe_documents_get, http),
-        "labels.search": partial(probe_labels_search, http),
+        "labels.search": partial(probe_labels_search, labels),
         "passages.search": partial(probe_passages_search, passages),
         "taxonomy.loaded": partial(probe_taxonomy_loaded, taxonomy),
     }

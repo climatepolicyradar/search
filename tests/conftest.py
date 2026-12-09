@@ -25,6 +25,7 @@ from search.engines.vespa_query.client import Settings
 from tests.api.documents.storage import (
     StubDocumentMetadataStorage,
 )
+from tests.api.labels.storage import StubLabelStorage
 from tests.api.passages.storage import StubPassageStorage
 from tests.api.search.storage import StubDocumentSearchStorage
 from tests.common_strategies import (
@@ -35,7 +36,6 @@ from tests.common_strategies import (
 from tests.engines.dev_vespa.stub_documents_search_engine import (
     StubDocumentSearchEngine,
 )
-from tests.engines.dev_vespa.stub_labels_search_engine import StubLabelSearchEngine
 from tests.http import MockHandler
 from tests.state import stub_state
 
@@ -84,9 +84,9 @@ async def state(http_client: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
 
 
 @pytest.fixture(scope="function")
-def labels(state: State) -> StubLabelSearchEngine:
-    """The label engine behind the taxonomy, as the stub it is under test."""
-    return cast(StubLabelSearchEngine, state.labels)
+def label_storage(state: State) -> StubLabelStorage:
+    """The storage behind label search and the taxonomy, as the stub it is under test."""
+    return cast(StubLabelStorage, state.label_storage)
 
 
 @pytest.fixture(scope="function")
