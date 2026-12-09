@@ -19,7 +19,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.utils import labels_engine, passages_engine
+from api.utils import labels_engine
 from search.engines import ListResponse, VespaError
 
 
@@ -33,16 +33,6 @@ def document_engine() -> Generator[MagicMock, None]:
         mock_engine.asearch = AsyncMock()
         mock_engine_cls.return_value = mock_engine
         yield mock_engine
-
-
-@pytest.fixture
-def passage_engine(app: FastAPI) -> Generator[MagicMock, None]:
-    mock_engine = MagicMock()
-    mock_engine.last_debug_info = None
-    mock_engine.asearch = AsyncMock()
-    app.dependency_overrides[passages_engine] = lambda: mock_engine
-    yield mock_engine
-    del app.dependency_overrides[passages_engine]
 
 
 @pytest.fixture
@@ -80,15 +70,6 @@ def test_search_documents_returns_503(
     _assert_unavailable(test_client.get("/search/documents", params={"query": "toxic"}))
 
 
-def test_search_passages_returns_503(
-    test_client: TestClient,
-    passage_engine: MagicMock,
-) -> None:
-    passage_engine.asearch.side_effect = VespaError("Vespa is down", status_code=None)
-
-    _assert_unavailable(test_client.get("/search/passages", params={"query": "toxic"}))
-
-
 def test_search_labels_returns_503(
     test_client: TestClient,
     label_engine: MagicMock,
@@ -102,20 +83,18 @@ def test_search_labels_returns_503(
 def engine_for(
     request: pytest.FixtureRequest,
     document_engine: MagicMock,
-    passage_engine: MagicMock,
     label_engine: MagicMock,
 ) -> MagicMock:
     """Resolve a route to the engine that serves it."""
     return {
         "/search/documents": document_engine,
-        "/search/passages": passage_engine,
         "/search/labels": label_engine,
     }[request.param]
 
 
 @pytest.mark.parametrize(
     "engine_for",
-    ["/search/documents", "/search/passages", "/search/labels"],
+    ["/search/documents", "/search/labels"],
     indirect=True,
 )
 @pytest.mark.parametrize(

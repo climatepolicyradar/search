@@ -5,7 +5,8 @@ from typing import Any
 import httpx2
 import pytest
 
-from api.search.storage import UnsupportedFilter, VespaDocumentSearchStorage
+from api.search.storage import VespaDocumentSearchStorage
+from api.vespa.query import UnsupportedFilter
 from search.engines import OrderBy, Pagination
 from search.engines.vespa_query.filters import Filter
 from tests.http import MockHandler

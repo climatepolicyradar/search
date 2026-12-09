@@ -1,7 +1,7 @@
 import time
 from http import HTTPStatus
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
@@ -9,11 +9,12 @@ from pydantic import HttpUrl
 
 from api.documents.routes import router as documents_router
 from api.download import Column, fetch_csv
-from api.filters import DocumentsFilterDep, LabelsFilterDep, PassagesFilterDep
+from api.filters import DocumentsFilterDep, LabelsFilterDep
 from api.geographies_taxonomy import geographies_taxonomy
 from api.health import router as health_router
 from api.labels_taxonomy import labels_taxonomy
 from api.models import ItemResponse, SearchResponse
+from api.passages.routes import router as passages_router
 from api.responses import ITEM_RESPONSES, SEARCH_RESPONSES
 from api.search.routes import router as search_router
 from api.settings import settings
@@ -24,11 +25,9 @@ from api.utils import (
     DocumentsEngineDep,
     LabelsEngineDep,
     MsmQuery,
-    PassagesEngineDep,
     documents_order_by,
     order_by,
     pagination,
-    passages_order_by,
 )
 from search.data_in_models import Document
 from search.data_in_models import Label as DataInLabel
@@ -39,7 +38,6 @@ from search.engines.dev_vespa import (
 )
 from search.label import LabelSearchResult
 from search.log import get_logger
-from search.passage import Passage
 
 logger = get_logger(__name__)
 
@@ -50,6 +48,7 @@ router.include_router(taxonomy_router)
 router.include_router(sitemap_router)
 router.include_router(documents_router)
 router.include_router(search_router)
+router.include_router(passages_router)
 
 LLMS_TXT_PATH = Path(__file__).parent / "llms.txt"
 
@@ -318,156 +317,4 @@ def read_geographies_taxonomy(
         next_page=None,
         previous_page=None,
         results=results,
-    )
-
-
-@router.get(
-    "/passages",
-    response_model=SearchResponse[Passage],
-    responses=SEARCH_RESPONSES,
-)
-async def read_passages(
-    filters: PassagesFilterDep,
-    engine: PassagesEngineDep,
-    query: str | None = Query(None, description="What are you looking for?"),
-    pagination: Pagination = Depends(pagination),
-    order_by: list[OrderBy] = Depends(passages_order_by),
-    bolding: bool = False,
-):
-    logger.info(
-        "Searching passages (query=%r, page_token=%s, page_size=%s, bolding=%s, "
-        "rank_profile=%s, filters_present=%s)",
-        query,
-        pagination.page_token,
-        pagination.page_size,
-        bolding,
-        engine.ranking_profile,
-        filters is not None,
-    )
-
-    try:
-        results = await engine.asearch(
-            query=query,
-            pagination=pagination,
-            order_by=order_by,
-            filters=filters,
-            bolding=bolding,
-        )
-    except Exception:
-        logger.exception(
-            "Error: passage search request failed "
-            "(query=%r, page_token=%s, page_size=%s)",
-            query,
-            pagination.page_token,
-            pagination.page_size,
-        )
-        raise
-
-    logger.info(
-        "Success: passage search request completed "
-        "(query=%r, results=%s, total_size=%s)",
-        query,
-        len(results.results),
-        results.total_size,
-    )
-
-    return SearchResponse[Passage](
-        total_size=results.total_size,
-        page=0,
-        page_size=0,
-        total_pages=0,
-        next_page=None,
-        previous_page=None,
-        results=results.results,
-    )
-
-
-PassageMsmQuery = Annotated[
-    float,
-    Query(
-        ge=0.0,
-        le=1.0,
-        description=(
-            "Minimum Should Match for `query`: the fraction of its terms a passage "
-            "must contain to match on the text. A passage matching `filters` is "
-            "kept regardless. 0 (default) leaves every term optional; 1 requires all."
-        ),
-    ),
-]
-
-
-@router.get(
-    "/passages:within",
-    response_model=SearchResponse[Passage],
-    responses=SEARCH_RESPONSES,
-)
-async def read_passages_within(
-    filters: PassagesFilterDep,
-    engine: PassagesEngineDep,
-    document_id: list[str] = Query(
-        ...,
-        min_length=1,
-        description=(
-            "Search the passages of these documents. A Principal's id covers "
-            "every one of its members."
-        ),
-    ),
-    query: str | None = Query(None, description="What are you looking for?"),
-    msm: PassageMsmQuery = 0.0,
-    pagination: Pagination = Depends(pagination),
-    order_by: list[OrderBy] = Depends(passages_order_by),
-    bolding: bool = False,
-):
-    logger.info(
-        "Searching passages within documents (document_ids=%r, query=%r, "
-        "msm=%s, page_token=%s, page_size=%s, bolding=%s, rank_profile=%s, "
-        "filters_present=%s)",
-        document_id,
-        query,
-        msm,
-        pagination.page_token,
-        pagination.page_size,
-        bolding,
-        engine.ranking_profile,
-        filters is not None,
-    )
-
-    try:
-        results = await engine.asearch_within(
-            document_ids=document_id,
-            query=query,
-            pagination=pagination,
-            order_by=order_by,
-            filters=filters,
-            msm=msm,
-            bolding=bolding,
-        )
-    except Exception:
-        logger.exception(
-            "Error: passages within documents search request failed "
-            "(document_ids=%r, query=%r, page_token=%s, page_size=%s)",
-            document_id,
-            query,
-            pagination.page_token,
-            pagination.page_size,
-        )
-        raise
-
-    logger.info(
-        "Success: passages within documents search request completed "
-        "(document_ids=%r, query=%r, results=%s, total_size=%s)",
-        document_id,
-        query,
-        len(results.results),
-        results.total_size,
-    )
-
-    return SearchResponse[Passage](
-        total_size=results.total_size,
-        page=0,
-        page_size=0,
-        total_pages=0,
-        next_page=None,
-        previous_page=None,
-        results=results.results,
     )

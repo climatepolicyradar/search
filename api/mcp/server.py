@@ -3,14 +3,13 @@ The search MCP: five read-only search tools, and a feedback tool.
 
 The search tools use the same engines and services as the REST API. Each
 checks its args, builds a filter, makes one search and trims the result.
-search_documents lives with its domain in `api/search/mcp.py`. send_feedback
+search_documents lives with its domain in `api/search/mcp.py`, and
+search_passages and get_passage in `api/passages/mcp.py`. send_feedback
 logs what the user wants Climate Policy Radar to know.
 """
 
-from collections.abc import Iterable
 from typing import Annotated, Literal
 
-import httpx2
 import mcp_types
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -18,44 +17,24 @@ from fastmcp.server.server import LifespanCallable
 from pydantic import Field, StringConstraints
 
 from api.mcp import descriptions
-from api.mcp.filters import (
-    Category,
-    FilterArgError,
-    Region,
-    build_filter,
-)
 from api.mcp.middleware import CallLogMiddleware, ErrorMessageMiddleware
 from api.mcp.models import (
     DocumentDetail,
     FeedbackSent,
-    PassageHit,
-    PassageInContext,
-    PassageResults,
     TopicHit,
     TopicResults,
-    dedupe_passages,
-    title_id,
-    worth_quoting,
 )
 from api.mcp.tools import DEFAULT_LIMIT, READ_ONLY, Limit
+from api.passages.mcp import get_passage, search_passages
 from api.search.mcp import search_documents
 from api.settings import settings
 from api.state import HttpxDep
-from search.engines import OrderBy, Pagination
+from search.engines import Pagination
 from search.engines.dev_vespa import (
     DevVespaDocumentSearchEngine,
     DevVespaLabelSearchEngine,
-    DevVespaPassageSearchEngine,
 )
-from search.engines.vespa_query.filters import FieldFilter, Filter
 from search.log import get_logger
-from search.passage import Passage
-
-# Passages are fetched with headroom, so dropping repeats and headings still
-# leaves `limit` results.
-PASSAGE_OVERFETCH = 2
-MAX_CONTEXT_PASSAGES = 3
-BY_RELEVANCE = [OrderBy(field="relevance", direction="desc")]
 
 # Not read-only, so Claude apps ask the user to approve sending it.
 SENDS_FEEDBACK = mcp_types.ToolAnnotations(
@@ -83,34 +62,6 @@ FeedbackText = Annotated[
 logger = get_logger(__name__)
 
 
-async def document_titles(
-    passages: Iterable[Passage], httpx: httpx2.AsyncClient
-) -> dict[str, str]:
-    """
-    Titles for the documents these passages come from, in one query.
-
-    Passages don't carry a title, and without one the model needs an extra
-    call per document just to say what it's quoting.
-    """
-    ids = list(dict.fromkeys(title_id(passage) for passage in passages))
-    if not ids:
-        return {}
-    engine = DevVespaDocumentSearchEngine(settings=settings, httpx=httpx)
-    results = await engine.asearch(
-        query=None,
-        pagination=Pagination(page_token=1, page_size=len(ids)),
-        order_by=[],
-        filters=Filter(
-            op="or",
-            filters=[
-                FieldFilter(field="id", op="contains", value=document_id)
-                for document_id in ids
-            ],
-        ),
-    )
-    return {document.id: document.title for document in results.results}
-
-
 def build_server(lifespan: LifespanCallable) -> FastMCP:
     """
     Build the search MCP.
@@ -128,101 +79,8 @@ def build_server(lifespan: LifespanCallable) -> FastMCP:
     mcp.add_middleware(ErrorMessageMiddleware())
 
     mcp.add_tool(search_documents)
-
-    @mcp.tool(description=descriptions.SEARCH_PASSAGES, annotations=READ_ONLY)
-    async def search_passages(
-        httpx: HttpxDep,
-        query: Annotated[str, Field(description=descriptions.QUERY)],
-        document_ids: Annotated[
-            list[str] | None, Field(description=descriptions.DOCUMENT_IDS)
-        ] = None,
-        geographies: Annotated[
-            list[str] | None, Field(description=descriptions.GEOGRAPHIES)
-        ] = None,
-        regions: Annotated[
-            list[Region] | None, Field(description=descriptions.REGIONS)
-        ] = None,
-        categories: Annotated[
-            list[Category] | None, Field(description=descriptions.CATEGORIES)
-        ] = None,
-        topics: Annotated[
-            list[str] | None, Field(description=descriptions.TOPICS)
-        ] = None,
-        limit: Annotated[
-            Limit, Field(description=descriptions.PASSAGE_LIMIT)
-        ] = DEFAULT_LIMIT,
-    ) -> PassageResults:
-        engine = DevVespaPassageSearchEngine(settings=settings, httpx=httpx)
-        pagination = Pagination(page_token=1, page_size=limit * PASSAGE_OVERFETCH)
-        if document_ids:
-            # `asearch_within` ORs filters with the query, so label filters
-            # would widen the search. Raise so the model knows they weren't applied.
-            if geographies or regions or categories or topics:
-                raise FilterArgError(
-                    "document_ids can't be combined with geographies, regions, "
-                    "categories or topics. The documents are already chosen, "
-                    "so search within them using just the query."
-                )
-            results = await engine.asearch_within(
-                document_ids=document_ids,
-                query=query,
-                pagination=pagination,
-                order_by=BY_RELEVANCE,
-            )
-        else:
-            results = await engine.asearch(
-                query=query,
-                pagination=pagination,
-                order_by=BY_RELEVANCE,
-                filters=build_filter(
-                    geographies=geographies,
-                    regions=regions,
-                    categories=categories,
-                    topics=topics,
-                    for_passages=True,
-                ),
-            )
-        quotable = [passage for passage in results.results if worth_quoting(passage)]
-        kept = dedupe_passages(quotable)
-        titles = await document_titles(kept[:limit], httpx)
-        return PassageResults(
-            results=[
-                PassageHit.from_passage(passage, titles) for passage in kept[:limit]
-            ],
-            has_more=len(kept) > limit or len(results.results) >= pagination.page_size,
-        )
-
-    @mcp.tool(description=descriptions.GET_PASSAGE, annotations=READ_ONLY)
-    async def get_passage(
-        httpx: HttpxDep,
-        text_block_id: Annotated[str, Field(description=descriptions.TEXT_BLOCK_ID)],
-        context: Annotated[
-            int, Field(ge=0, le=MAX_CONTEXT_PASSAGES, description=descriptions.CONTEXT)
-        ] = 1,
-    ) -> PassageInContext:
-        engine = DevVespaPassageSearchEngine(settings=settings, httpx=httpx)
-        passages = await engine.aget_with_context(text_block_id, context)
-        if passages is None:
-            raise ToolError(
-                f"No passage with id {text_block_id!r}. "
-                "Use a text_block_id from search_passages."
-            )
-        # The engine guarantees the passage is in its own context.
-        position = next(
-            index
-            for index, passage in enumerate(passages)
-            if passage.text_block_id == text_block_id
-        )
-        titles = await document_titles(passages[position : position + 1], httpx)
-        hits = [
-            PassageHit.from_passage(passage, titles, max_chars=None)
-            for passage in passages
-        ]
-        return PassageInContext(
-            passage=hits[position],
-            before=hits[:position],
-            after=hits[position + 1 :],
-        )
+    mcp.add_tool(search_passages)
+    mcp.add_tool(get_passage)
 
     @mcp.tool(description=descriptions.GET_DOCUMENT, annotations=READ_ONLY)
     async def get_document(

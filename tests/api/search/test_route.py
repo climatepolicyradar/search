@@ -9,8 +9,8 @@ from api.documents.schemas import Label
 from api.models import SearchResponse
 from api.search.models import SearchHit
 from api.search.schemas import SearchResult
-from api.search.storage import UnsupportedFilter
 from api.state import State
+from api.vespa.query import UnsupportedFilter
 from search.engines import VespaError
 from search.engines.vespa_query.filters import Filter
 from search.label import LabelSearchResult

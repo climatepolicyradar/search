@@ -12,6 +12,8 @@ from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 
 from api.documents.service import DocumentService
 from api.documents.storage import DocumentMetadataStorage, VespaDocumentMetadataStorage
+from api.passages.service import PassageService
+from api.passages.storage import PassageStorage, VespaPassageStorage
 from api.search.service import SearchService
 from api.search.storage import DocumentSearchStorage, VespaDocumentSearchStorage
 from api.settings import settings
@@ -36,6 +38,8 @@ class State:
     document_service: DocumentService
     document_search: DocumentSearchStorage
     search_service: SearchService
+    passage_storage: PassageStorage
+    passage_service: PassageService
 
     @classmethod
     @asynccontextmanager
@@ -88,6 +92,15 @@ class State:
                 taxonomy=taxonomy,
             )
 
+            passage_storage = VespaPassageStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            passage_service = PassageService(
+                storage=passage_storage,
+            )
+
             state = cls(
                 httpx=client,
                 labels=labels,
@@ -98,6 +111,8 @@ class State:
                 document_service=document_service,
                 document_search=document_search,
                 search_service=search_service,
+                passage_storage=passage_storage,
+                passage_service=passage_service,
             )
 
             async with state.taxonomy.run():
