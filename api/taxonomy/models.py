@@ -52,17 +52,6 @@ def merge(
     return list(labels_by_id.values())
 
 
-@dataclass(frozen=True)
-class LabelPath:
-    """Where a node sits: the ids from a root down to it."""
-
-    ids: tuple[str, ...] = ()
-
-    def then(self, label_id: str) -> "LabelPath":
-        """Return this path extended by one step."""
-        return LabelPath((*self.ids, label_id))
-
-
 @dataclass
 class LabelNode:
     id: str
@@ -84,52 +73,6 @@ class LabelNode:
     def has_child(self, child_id: str) -> bool:
         """Does a label with the given ID appear anywhere in this subtree?"""
         return self.id == child_id or any(child.has_child(child_id) for child in self.children)
-
-    def _matches(self, glob: str) -> bool:
-        return fnmatch.fnmatchcase(self.id, glob)
-
-    def find_path(
-        self,
-        path: PurePosixPath,
-        ancestry: LabelPath = LabelPath(),
-    ) -> list[LabelPath]:
-        """
-        Return where the nodes beneath here whose path matches `path` sit.
-
-        A node reachable from several parents sits at several paths, and only the
-        matching ones are returned - so the id alone cannot stand in for the path.
-        """
-        parts = path.parts
-        if not parts:
-            return []
-
-        here = ancestry.then(self.id)
-        rest = PurePosixPath(*parts[1:])
-        head = parts[0]
-
-        if head == "**":
-            found = [here] if not rest.parts else self.find_path(rest, ancestry)
-            return found + [
-                match
-                for child in self.children
-                for match in child.find_path(path, here)
-            ]
-
-        if not self._matches(head):
-            return []
-
-        if not rest.parts:
-            return [here]
-
-        if rest.parts[0] == "**":
-            return self.find_path(rest, ancestry)
-
-        return [
-            match
-            for child in self.children
-            for match in child.find_path(rest, here)
-        ]
-
 
     def response(self, counts: dict[str, int], prune: bool = False) -> TaxonomyNode | None:
         """
@@ -192,19 +135,44 @@ def tree(labels: Sequence[LabelSearchResult]) -> list[LabelNode]:
     return [node for node in nodes_by_id.values() if node.is_root]
 
 
-def _pruned(
-    node: LabelNode,
-    ancestry: LabelPath,
-    selected: set[LabelPath],
-) -> LabelNode | None:
-    here = ancestry.then(node.id)
-    children = [
-        kept
-        for kept in (_pruned(child, here, selected) for child in node.children)
-        if kept is not None
-    ]
+type Suffix = tuple[str, ...]
 
-    if here not in selected and not children:
+
+def _advance(node: LabelNode, suffix: Suffix, below: set[Suffix]) -> bool:
+    if not suffix:
+        return False
+
+    head = suffix[0]
+    rest = suffix[1:]
+
+    if head == "**":
+        below.add(suffix)
+        if not rest:
+            return True
+        return _advance(node, rest, below)
+
+    if not fnmatch.fnmatchcase(node.id, head):
+        return False
+
+    if not rest:
+        return True
+
+    if set(rest) == {"**"}:
+        return _advance(node, rest, below)
+
+    below.add(rest)
+    return False
+
+
+def _walk(node: LabelNode, suffixes: set[Suffix]) -> LabelNode | None:
+    below: set[Suffix] = set()
+    matches = [_advance(node, suffix, below) for suffix in suffixes]
+
+    children: list[LabelNode] = []
+    if below:
+        children = [kept for child in node.children if (kept := _walk(child, below)) is not None]
+
+    if not any(matches) and not children:
         return None
 
     return LabelNode(
@@ -226,15 +194,5 @@ def select(
     if patterns is None:
         return list(roots)
 
-    selected = {
-        found
-        for pattern in patterns
-        for root in roots
-        for found in root.find_path(PurePosixPath(pattern))
-    }
-
-    return [
-        kept
-        for kept in (_pruned(root, LabelPath(), selected) for root in roots)
-        if kept is not None
-    ]
+    suffixes = {PurePosixPath(pattern).parts for pattern in patterns}
+    return [kept for root in roots if (kept := _walk(root, suffixes)) is not None]
