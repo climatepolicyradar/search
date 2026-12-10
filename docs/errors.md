@@ -53,7 +53,7 @@ One tension worth knowing about: **"log and throw" is widely considered an
 anti-pattern** (it produces the same failure logged several times on the way
 up). We do it deliberately in `execute_vespa_query` anyway, because the engine
 is the only layer that has the traceback and knows _which_ of the fanned-out
-queries died (`documents.search` vs `documents.aggregations`), while the
+queries died (`documents.search` vs `documents.label_counts`), while the
 boundary is the only layer that knows the request. Two logs, two different
 facts. If you find yourself adding a third for the same failure, that is the
 anti-pattern and you should drop one.
@@ -97,19 +97,10 @@ review.
   (`search/engines/__init__.py`) and never return an empty result set for a
   failed query. See `execute_vespa_query` in
   `search/engines/vespa_query/client.py`.
-- `relevance_tests/` — the harness is a boundary too. It is the top of the call
-  stack for a batch job, so it catches, and `TestResult.status` is the tagged
-  result it translates into: `passed`, `failed`, or `errored`. A case that could
-  not be evaluated is `errored`, never `failed`, and leaves the pass-rate
-  denominator — scoring a Vespa timeout as a relevance failure under-reports the
-  pass rate and makes a blip look like a regression (FUS-479). The run is still
-  failed, with `RelevanceRunIncompleteError`, but only after the JSONL and HTML
-  reports are written: the operator needs a red run _and_ something to read.
 
 Covered by `tests/api/test_vespa_unavailable.py` (every route returns `503`,
 no-matches is still a `200`, and an error response is not logged as a success)
 and `tests/engines/vespa_query/test_client_errors.py` (each failure mode raises,
 and no caller swallows it, and the client socket timeout outlives Vespa's own
-query budget). `tests/test_relevance_tests.py` pins the harness side: an
-infrastructure failure is not counted as a relevance failure. If you add a route
-or an engine method that calls a dependency, add it there.
+query budget). If you add a route or an engine method that calls a dependency,
+add it there.

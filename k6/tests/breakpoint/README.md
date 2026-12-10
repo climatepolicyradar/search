@@ -87,7 +87,7 @@ distinct queries, so its hit rate will be materially lower and origin will see a
 much larger share than 10-15%. Quantifying that is the one thing that would firm
 up the launch verdict: replay a realistic query mix in `CACHE_MODE=realistic`
 and measure the actual hit rate. The ~102 real production-shaped terms in
-`relevance_tests/` are the obvious corpus for it.
+`relevance/suites/` are the obvious corpus for it.
 
 ## Next run
 
@@ -121,6 +121,14 @@ experience; only a `bust` run measures what the origin must survive.**
 
 **1. `/search/documents` returns 785 KB — 1.4 MB per request.** At
 `page_size=10`. Measured:
+
+> **Stale as of 2026-11-19.** The `fields=` read mask and the facet and
+> aggregation groupings these figures are about have since been removed from
+> `/documents`, which is now a single Vespa query. The numbers below, and the
+> `api/routers.py` line references in them, describe the API as it was when
+> measured and are kept for that record. **Re-measure before relying on them** —
+> the bandwidth ceiling this finding sets on laptop-run tests is expected to
+> have moved substantially.
 
 | route                             | bytes     |
 | --------------------------------- | --------- |

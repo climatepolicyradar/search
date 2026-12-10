@@ -10,24 +10,37 @@ from fastmcp.dependencies import Depends as McpDepends
 from fastmcp.server.dependencies import get_context
 from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 
+from api.documents.service import DocumentService
+from api.documents.storage import DocumentMetadataStorage, VespaDocumentMetadataStorage
+from api.download.service import DownloadService
+from api.labels.service import LabelService
+from api.labels.storage import LabelStorage, VespaLabelStorage
+from api.passages.service import PassageService
+from api.passages.storage import PassageStorage, VespaPassageStorage
+from api.search.service import SearchService
+from api.search.storage import DocumentSearchStorage, VespaDocumentSearchStorage
 from api.settings import settings
 from api.sitemap.storage import SitemapStorage
 from api.taxonomy.service import TaxonomyService
-from search.engines.dev_vespa import (
-    DevVespaDocumentSearchEngine,
-    DevVespaLabelSearchEngine,
-)
+from search.engines.dev_vespa import DevVespaDocumentSearchEngine
 from search.engines.dev_vespa.documents_search_engine import DocumentSearchEngine
-from search.engines.dev_vespa.labels_search_engine import LabelSearchEngine
 
 
 @dataclass(frozen=True, kw_only=True)
 class State:
     httpx: httpx2.AsyncClient
-    labels: LabelSearchEngine
+    label_storage: LabelStorage
+    label_service: LabelService
     documents: DocumentSearchEngine
     taxonomy: TaxonomyService
     sitemap: SitemapStorage
+    document_metadata: DocumentMetadataStorage
+    document_service: DocumentService
+    document_search: DocumentSearchStorage
+    search_service: SearchService
+    download_service: DownloadService
+    passage_storage: PassageStorage
+    passage_service: PassageService
 
     @classmethod
     @asynccontextmanager
@@ -40,17 +53,79 @@ class State:
         async with httpx2.AsyncClient(http2=True) as client:
             HTTPX2ClientInstrumentor.instrument_client(client)  # pyright: ignore[reportArgumentType]
 
-            labels = DevVespaLabelSearchEngine(settings=settings, httpx=client)
-            documents = DevVespaDocumentSearchEngine(settings=settings, httpx=client)
-            taxonomy = TaxonomyService(labels=labels, documents=documents)
-            sitemap = SitemapStorage(settings=settings, httpx=client)
+            label_storage = VespaLabelStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            label_service = LabelService(
+                storage=label_storage,
+            )
+
+            documents = DevVespaDocumentSearchEngine(
+                settings=settings,
+                httpx=client,
+            )
+
+            document_search = VespaDocumentSearchStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            taxonomy = TaxonomyService(
+                documents=document_search,
+                labels=label_service,
+            )
+
+            sitemap = SitemapStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            document_metadata = VespaDocumentMetadataStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            document_service = DocumentService(
+                storage=document_metadata,
+                taxonomy=taxonomy,
+            )
+
+            search_service = SearchService(
+                storage=document_search,
+                taxonomy=taxonomy,
+            )
+
+            download_service = DownloadService(
+                search=document_search,
+                documents=document_metadata,
+                taxonomy=taxonomy,
+            )
+
+            passage_storage = VespaPassageStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            passage_service = PassageService(
+                storage=passage_storage,
+            )
 
             state = cls(
                 httpx=client,
-                labels=labels,
+                label_storage=label_storage,
+                label_service=label_service,
                 documents=documents,
                 taxonomy=taxonomy,
                 sitemap=sitemap,
+                document_metadata=document_metadata,
+                document_service=document_service,
+                document_search=document_search,
+                search_service=search_service,
+                download_service=download_service,
+                passage_storage=passage_storage,
+                passage_service=passage_service,
             )
 
             async with state.taxonomy.run():

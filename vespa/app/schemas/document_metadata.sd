@@ -1,0 +1,185 @@
+schema document_metadata {
+    document document_metadata {
+        field id type string {
+            indexing: attribute | summary
+            attribute: fast-search
+        }
+
+        field content_hash type long {
+            indexing: attribute
+        }
+
+        field type type string {
+            indexing: attribute | summary
+        }
+
+        field title type string {
+            indexing: attribute | summary
+        }
+
+        field description type string {
+            indexing: attribute | summary
+        }
+
+        field slug type string {
+            indexing: attribute | summary
+            attribute: fast-search
+        }
+
+        field status type string {
+            indexing: attribute | summary
+        }
+
+        field published_date type long {
+            indexing: attribute | summary
+        }
+
+        field last_updated_date type long {
+            indexing: attribute | summary
+        }
+
+        field cdn_url type string {
+            indexing: attribute | summary
+        }
+
+        field content_type type string {
+            indexing: attribute | summary
+        }
+
+        field source_url type string {
+            indexing: attribute | summary
+        }
+
+        field document_variant type string {
+            indexing: attribute | summary
+        }
+
+        field action_taken type string {
+            indexing: attribute | summary
+        }
+
+        field case_number type string {
+            indexing: attribute | summary
+        }
+
+        field case_status type string {
+            indexing: attribute | summary
+        }
+
+        field core_object type string {
+            indexing: attribute | summary
+        }
+
+        field original_case_name type string {
+            indexing: attribute | summary
+        }
+
+        field provider_id type long {
+            indexing: attribute | summary
+        }
+
+        field project_id type string {
+            indexing: attribute | summary
+        }
+
+        field project_url type string {
+            indexing: attribute | summary
+        }
+
+        field project_co_financing_usd type long {
+            indexing: attribute | summary
+        }
+
+        field project_fund_spend_usd type long {
+            indexing: attribute | summary
+        }
+
+        field attribution_provider type string {
+            indexing: attribute | summary
+        }
+
+        field attribution_text type string {
+            indexing: attribute | summary
+        }
+
+        field attribution_image_url type string {
+            indexing: attribute | summary
+        }
+
+        field attribution_url type string {
+            indexing: attribute | summary
+        }
+
+        field parent_ids type array<string> {
+            indexing: attribute | summary
+        }
+
+        field child_ids type array<string> {
+            indexing: attribute | summary
+            attribute: fast-search
+        }
+
+        field root_ids type array<string> {
+            indexing: attribute | summary
+            attribute: fast-search
+        }
+
+        struct label_link {
+            field id type string {}
+            field relationship type string {}
+            field mention_count type int {}
+        }
+
+        field labels type array<label_link> {
+            indexing: summary
+            struct-field id { indexing: attribute }
+            struct-field relationship { indexing: attribute }
+            struct-field mention_count { indexing: attribute }
+        }
+
+        struct event {
+            field timestamp type long {}
+            field value type string {}
+        }
+
+        field events type array<event> {
+            indexing: summary
+            struct-field timestamp { indexing: attribute }
+            struct-field value { indexing: attribute }
+        }
+    }
+
+    document-summary search {
+        summary id {}
+        summary type {}
+        summary title {}
+        summary description {}
+        summary slug {}
+        summary status {}
+        summary published_date {}
+        summary last_updated_date {}
+        summary cdn_url {}
+        summary content_type {}
+        summary source_url {}
+        summary document_variant {}
+        summary action_taken {}
+        summary case_number {}
+        summary case_status {}
+        summary core_object {}
+        summary original_case_name {}
+        summary provider_id {}
+        summary project_id {}
+        summary project_url {}
+        summary project_co_financing_usd {}
+        summary project_fund_spend_usd {}
+        summary attribution_provider {}
+        summary attribution_text {}
+        summary attribution_image_url {}
+        summary attribution_url {}
+        summary parent_ids {}
+        summary child_ids {}
+        summary root_ids {}
+        summary labels {}
+        summary events {}
+    }
+}

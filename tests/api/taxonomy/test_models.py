@@ -1,5 +1,3 @@
-from pathlib import PurePosixPath
-
 from api.taxonomy.models import LabelNode, merge, select, tree
 from search.data_in_models import Label, LabelRelationship
 from search.label import LabelSearchResult
@@ -106,13 +104,15 @@ def _described(label: Label, description: str) -> LabelSearchResult:
 def test_a_parent_seen_first_as_a_relationship_keeps_its_description() -> None:
     fetched = [_fetched(FLASH_FLOOD), _described(FLOODING, "Water on dry land")]
     node = _by_id(tree(merge([], fetched)))["concept::Q1"]
-    assert node.response({}).description == "Water on dry land"
+    response = node.response({})
+    assert response and response.description == "Water on dry land"
 
 
 def test_a_description_survives_pruning() -> None:
     fetched = [_described(FLOODING, "Water on dry land"), _fetched(FLASH_FLOOD)]
     nodes = select(tree(merge([], fetched)), ["**/concept::Q2"])
-    assert nodes[0].response({}).description == "Water on dry land"
+    response = nodes[0].response({})
+    assert response and response.description == "Water on dry land"
 
 
 def test_a_label_with_two_parents_hangs_under_both() -> None:
@@ -154,42 +154,33 @@ def _climate_tree() -> list[LabelNode]:
     return tree(merge([CLIMATE], fetched))
 
 
-def _found(pattern: str) -> list[str]:
-    return [
-        found.ids[-1]
-        for root in _climate_tree()
-        for found in root.find_path(PurePosixPath(pattern))
-    ]
+def _flattened(nodes: list[LabelNode]) -> list[str]:
+    return [found for node in nodes for found in [node.id, *_flattened(node.children)]]
 
 
-def _found_paths(pattern: str) -> list[tuple[str, ...]]:
-    return [
-        found.ids
-        for root in _climate_tree()
-        for found in root.find_path(PurePosixPath(pattern))
-    ]
+def _kept(pattern: str) -> list[str]:
+    return _flattened(select(_climate_tree(), [pattern]))
 
 
-def test_a_match_carries_the_path_it_was_found_at() -> None:
-    assert _found_paths("**/keyword::Flood") == [
-        ("domain::Climate", "category::Law", "keyword::Flood"),
-    ]
+def test_a_match_keeps_the_path_it_was_found_at() -> None:
+    assert _kept("**/keyword::Flood") == ["domain::Climate", "category::Law", "keyword::Flood"]
 
 
 def test_a_double_star_finds_a_type_at_any_depth() -> None:
-    assert sorted(_found("**/keyword::*")) == ["keyword::Drought", "keyword::Flood"]
+    kept = _kept("**/keyword::*")
+    assert sorted(kept) == ["category::Law", "domain::Climate", "keyword::Drought", "keyword::Flood"]
 
 
 def test_a_single_star_pins_the_depth() -> None:
-    assert _found("*/keyword::*") == []
+    assert _kept("*/keyword::*") == []
 
 
 def test_an_exact_path_finds_one_node() -> None:
-    assert _found("domain::Climate/category::Law/keyword::Flood") == ["keyword::Flood"]
+    assert _kept("domain::Climate/category::Law/keyword::Flood")[-1] == "keyword::Flood"
 
 
 def test_a_wrong_first_segment_finds_nothing() -> None:
-    assert _found("domain::Nature/**") == []
+    assert _kept("domain::Nature/**") == []
 
 
 def test_a_trailing_double_star_includes_the_node_itself() -> None:
@@ -199,7 +190,7 @@ def test_a_trailing_double_star_includes_the_node_itself() -> None:
     This departs from `PurePosixPath.full_match`, where a trailing `**` requires
     at least one further segment, so `x/**` does not match `x`.
     """
-    assert sorted(_found("domain::Climate/**")) == [
+    assert sorted(_kept("domain::Climate/**")) == [
         "activity_status::Amended/Updated",
         "category::Law",
         "domain::Climate",
@@ -209,14 +200,28 @@ def test_a_trailing_double_star_includes_the_node_itself() -> None:
 
 
 def test_a_double_star_in_the_middle_still_constrains_the_tail() -> None:
-    assert sorted(_found("domain::Climate/**/keyword::*")) == [
-        "keyword::Drought",
-        "keyword::Flood",
-    ]
+    kept = _kept("domain::Climate/**/keyword::*")
+    assert sorted(kept) == ["category::Law", "domain::Climate", "keyword::Drought", "keyword::Flood"]
+
+
+def test_a_double_star_in_the_middle_does_not_reuse_the_node_before_it() -> None:
+    law = Label(id="category::Law", type="category", value="Law", labels=[])
+    assert select(tree(merge([law], [])), ["category::*/**/category::*"]) == []
+
+
+def test_a_double_star_in_the_middle_matches_zero_segments_between() -> None:
+    outer = Label(id="category::Law", type="category", value="Law", labels=[])
+    inner = _parented("category::Framework", "category", "Framework", [outer])
+    nodes = select(tree(merge([outer, inner], [])), ["category::*/**/category::*"])
+    assert _flattened(nodes) == ["category::Law", "category::Framework"]
+
+
+def test_repeated_trailing_double_stars_still_include_the_node_itself() -> None:
+    assert sorted(_kept("domain::Climate/**/**")) == sorted(_kept("domain::Climate/**"))
 
 
 def test_a_leading_double_star_matches_zero_segments() -> None:
-    assert _found("**/domain::Climate") == ["domain::Climate"]
+    assert _kept("**/domain::Climate") == ["domain::Climate"]
 
 
 def test_an_id_containing_a_slash_is_matched_by_its_type() -> None:
@@ -226,11 +231,11 @@ def test_an_id_containing_a_slash_is_matched_by_its_type() -> None:
     Were a node's ancestry joined into a path string, this label's own slash
     would split it in two and the pattern would silently miss it.
     """
-    assert _found("**/activity_status::*") == ["activity_status::Amended/Updated"]
+    assert _kept("**/activity_status::*") == ["domain::Climate", "activity_status::Amended/Updated"]
 
 
 def test_a_double_star_alone_finds_every_node() -> None:
-    assert sorted(_found("**")) == [
+    assert sorted(_kept("**")) == [
         "activity_status::Amended/Updated",
         "category::Law",
         "domain::Climate",
@@ -240,13 +245,12 @@ def test_a_double_star_alone_finds_every_node() -> None:
 
 
 def test_a_single_star_alone_finds_only_the_root() -> None:
-    assert _found("*") == ["domain::Climate"]
+    assert _kept("*") == ["domain::Climate"]
 
 
-def test_two_double_stars_can_find_the_same_node_twice() -> None:
-    """Deduping is the caller's job: `select` already keys selections by id."""
-    found = _found("**/**")
-    assert len(found) > len(set(found))
+def test_overlapping_double_stars_keep_each_node_once() -> None:
+    kept = _kept("**/**")
+    assert len(kept) == len(set(kept))
 
 
 def test_subtrees_returns_the_highest_node_of_a_type_not_its_descendants() -> None:
@@ -332,7 +336,7 @@ def test_counts_reach_a_shared_node_under_every_parent() -> None:
     policy = Label(id="category::Policy", type="category", value="Policy", labels=[])
     shared = _parented("concept::Q1", "concept", "Flooding", [law, policy])
     roots = tree(merge([law, policy], [_fetched(shared)]))
-    counted = [root.response({"concept::Q1": 7}) for root in roots]
+    counted = [response for root in roots if (response := root.response({"concept::Q1": 7}))]
     assert [root.children[0].count for root in counted] == [7, 7]
 
 
@@ -341,7 +345,7 @@ def test_a_count_is_not_written_onto_the_shared_tree() -> None:
     roots = tree(merge([law], []))
     first = roots[0].response({"category::Law": 7})
     second = roots[0].response({})
-    assert [first.count, second.count] == [7, 0]
+    assert first and second and [first.count, second.count] == [7, 0]
 
 
 def test_a_shared_node_is_kept_only_where_the_pattern_matched() -> None:

@@ -11,23 +11,29 @@ import httpx2
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
+from api.documents.deps import DocumentMetadataStorageDep
+from api.documents.storage import DocumentMetadataStorage
+from api.labels.deps import LabelServiceDep
+from api.labels.service import LabelService
+from api.mcp.filters import build_filter
+from api.passages.deps import PassageServiceDep
+from api.passages.service import PassageService
+from api.passages.storage import DEFAULT_RANKING_PROFILE
+from api.search.deps import DocumentSearchStorageDep
+from api.search.storage import DocumentSearchStorage
 from api.settings import settings
 from api.state import HttpxDep
 from api.taxonomy.deps import TaxonomyServiceDep
 from api.taxonomy.service import TaxonomyService
 from search.engines import OrderBy, Pagination, VespaError
-from search.engines.dev_vespa import (
-    DevVespaDocumentSearchEngine,
-    DevVespaLabelSearchEngine,
-    DevVespaPassageSearchEngine,
-)
 from search.engines.vespa_query.client import API_TIMEOUT, send_with_retry
 from search.log import get_logger
 
 logger = get_logger(__name__)
 
-PROBE_QUERY = "climate"
-PROBE_PAGINATION = Pagination(page_token=1, page_size=5)
+PROBE_QUERY = "carbon tax"
+PROBE_GEOGRAPHIES = ["GBR"]
+PROBE_PAGINATION = Pagination(page_token=1, page_size=1)
 PROBE_ORDER_BY: list[OrderBy] = []
 
 
@@ -69,34 +75,40 @@ async def probe_vespa(client: httpx2.AsyncClient) -> None:
         )
 
 
-async def probe_documents_search(client: httpx2.AsyncClient) -> None:
-    await DevVespaDocumentSearchEngine(settings=settings, httpx=client).asearch(
+async def probe_documents_search(search: DocumentSearchStorage) -> None:
+    await search.ids(
         query=PROBE_QUERY,
-        pagination=PROBE_PAGINATION,
+        filters=build_filter(geographies=PROBE_GEOGRAPHIES),
         order_by=PROBE_ORDER_BY,
+        limit=1,
+        msm=0.0,
     )
 
 
-async def probe_documents_get(client: httpx2.AsyncClient) -> None:
+async def probe_documents_get(
+    search: DocumentSearchStorage,
+    metadata: DocumentMetadataStorage,
+) -> None:
     """
     Fetch a document by id, via the top hit rather than a pinned id.
 
     The id comes from a search so the probe cannot go red because one hard-coded
     document was unpublished - that is a corpus change, not a service failure.
     """
-    engine = DevVespaDocumentSearchEngine(settings=settings, httpx=client)
-    results = await engine.asearch(
+    ids = await search.ids(
         query=PROBE_QUERY,
-        pagination=PROBE_PAGINATION,
+        filters=build_filter(geographies=PROBE_GEOGRAPHIES),
         order_by=PROBE_ORDER_BY,
+        limit=1,
+        msm=0.0,
     )
-    if not results.results:
+    if not ids:
         raise VespaError(
             "No document matched, so document-by-id could not be checked "
             "[health.documents.get]",
             status_code=None,
         )
-    if await engine.aget(results.results[0].id) is None:
+    if await metadata.get(ids[0]) is None:
         raise VespaError(
             "Vespa returned status 404 for a document it had just returned as a "
             "hit [health.documents.get]",
@@ -104,11 +116,12 @@ async def probe_documents_get(client: httpx2.AsyncClient) -> None:
         )
 
 
-async def probe_labels_search(client: httpx2.AsyncClient) -> None:
-    await DevVespaLabelSearchEngine(settings=settings, httpx=client).asearch(
-        query=PROBE_QUERY,
+async def probe_labels_search(service: LabelService) -> None:
+    await service.search(
         pagination=PROBE_PAGINATION,
-        order_by=PROBE_ORDER_BY,
+        query=PROBE_QUERY,
+        label_type=None,
+        filters=None,
     )
 
 
@@ -117,11 +130,14 @@ async def probe_taxonomy_loaded(service: TaxonomyService) -> None:
     service.roots()
 
 
-async def probe_passages_search(client: httpx2.AsyncClient) -> None:
-    await DevVespaPassageSearchEngine(settings=settings, httpx=client).asearch(
-        query=PROBE_QUERY,
+async def probe_passages_search(service: PassageService) -> None:
+    await service.search(
+        filters=build_filter(geographies=PROBE_GEOGRAPHIES, for_passages=True),
+        ranking_profile=DEFAULT_RANKING_PROFILE,
         pagination=PROBE_PAGINATION,
         order_by=PROBE_ORDER_BY,
+        query=PROBE_QUERY,
+        bolding=False,
     )
 
 
@@ -130,13 +146,20 @@ async def probe_passages_search(client: httpx2.AsyncClient) -> None:
 Probe = Callable[[], Awaitable[None]]
 
 
-def probes(http: HttpxDep, taxonomy: TaxonomyServiceDep) -> dict[str, Probe]:
+def probes(
+    http: HttpxDep,
+    taxonomy: TaxonomyServiceDep,
+    passages: PassageServiceDep,
+    labels: LabelServiceDep,
+    search: DocumentSearchStorageDep,
+    metadata: DocumentMetadataStorageDep,
+) -> dict[str, Probe]:
     return {
         "vespa": partial(probe_vespa, http),
-        "documents.search": partial(probe_documents_search, http),
-        "documents.get": partial(probe_documents_get, http),
-        "labels.search": partial(probe_labels_search, http),
-        "passages.search": partial(probe_passages_search, http),
+        "documents.search": partial(probe_documents_search, search),
+        "documents.get": partial(probe_documents_get, search, metadata),
+        "labels.search": partial(probe_labels_search, labels),
+        "passages.search": partial(probe_passages_search, passages),
         "taxonomy.loaded": partial(probe_taxonomy_loaded, taxonomy),
     }
 

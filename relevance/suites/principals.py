@@ -1,31 +1,47 @@
+from dataclasses import dataclass
+
+from pydantic import BaseModel
 from pydantic_evals import Dataset
 
+from api.search.schemas import SearchResult
 from relevance.api.client import SearchClient
 from relevance.api.models import (
     DocumentsRequest,
-    FieldFilter,
-    Filter,
     SearchResponse,
 )
+from relevance.evaluators.matches import Matches
 from relevance.evaluators.overlap import Overlap
 from relevance.evaluators.precision import Precision
 from relevance.evaluators.recall import Recall
 from relevance.suites.documents import (
     MSM,
-    DocumentMatches,
     DocumentQuery,
     QueryPair,
-    SearchPair,
 )
-from search.data_in_models import Document
 
 
-def principal_filter(filters: Filter | None) -> Filter:
-    principal = FieldFilter.contains("labels.value.id", "status::Principal")
-    return Filter.and_(principal, filters) if filters else Filter.and_(principal)
+@dataclass
+class PrincipalMatches[I](Matches[I, SearchResult]):
+    def text(self, result: SearchResult) -> str:
+        """The principal's title, then one geography::<value> line per geography."""
+        return "\n".join(
+            [
+                result.title or "",
+                *(
+                    f"geography::{label.value}"
+                    for label in result.labels
+                    if label.relationship == "geography"
+                ),
+            ]
+        )
 
 
-dataset = Dataset[DocumentQuery, SearchResponse[Document], dict[str, str]](
+class PrincipalPair(BaseModel):
+    first: SearchResponse[SearchResult]
+    second: SearchResponse[SearchResult]
+
+
+dataset = Dataset[DocumentQuery, SearchResponse[SearchResult], dict[str, str]](
     name="principals",
     cases=[],
 )
@@ -105,8 +121,8 @@ dataset.add_case(
     inputs=DocumentQuery(query="adaptation strategy"),
     metadata={"category": "document type"},
     evaluators=[
-        DocumentMatches(pattern=r"(?i)^(?=.*\badaptation\b)(?=.*\bstrategy\b)", k=5),
-        DocumentMatches(pattern=r"(?i)^(?=.*\badaptation\b)(?=.*\bstrategy\b)", k=20),
+        PrincipalMatches(pattern=r"(?i)^(?=.*\badaptation\b)(?=.*\bstrategy\b)", k=5),
+        PrincipalMatches(pattern=r"(?i)^(?=.*\badaptation\b)(?=.*\bstrategy\b)", k=20),
     ],
 )
 
@@ -115,8 +131,8 @@ dataset.add_case(
     inputs=DocumentQuery(query="national communication"),
     metadata={"category": "document type"},
     evaluators=[
-        DocumentMatches(pattern=r"(?i)^.*national communication", k=5),
-        DocumentMatches(pattern=r"(?i)^.*national communication", k=20),
+        PrincipalMatches(pattern=r"(?i)^.*national communication", k=5),
+        PrincipalMatches(pattern=r"(?i)^.*national communication", k=20),
     ],
 )
 
@@ -134,7 +150,7 @@ dataset.add_case(
     inputs=DocumentQuery(query="national climate plan"),
     metadata={"category": "document type"},
     evaluators=[
-        DocumentMatches(
+        PrincipalMatches(
             pattern=r"(?i)^(?=.*\bnational\b)(?=.*\bclimate\b)(?=.*\bplan\b)",
             k=10,
         ),
@@ -161,7 +177,7 @@ dataset.add_case(
     inputs=DocumentQuery(query="nz"),
     metadata={"category": "entity name"},
     evaluators=[
-        DocumentMatches(
+        PrincipalMatches(
             pattern=r"(?i)^.*(\bnz\b|\bnew\W+zealand\b|\bnet\W+zero\b)",
             k=10,
         ),
@@ -172,7 +188,7 @@ dataset.add_case(
     name="juliana",
     inputs=DocumentQuery(query="juliana"),
     metadata={"category": "entity name"},
-    evaluators=[DocumentMatches(pattern=r"(?i)^.*juliana", k=5)],
+    evaluators=[PrincipalMatches(pattern=r"(?i)^.*juliana", k=5)],
 )
 
 dataset.add_case(
@@ -180,7 +196,7 @@ dataset.add_case(
     inputs=DocumentQuery(query="milieudefensie"),
     metadata={"category": "entity name"},
     # There are only 2 principal docs with milieudefensie in the title
-    evaluators=[DocumentMatches(pattern=r"(?i)^.*milieudefensie", k=2)],
+    evaluators=[PrincipalMatches(pattern=r"(?i)^.*milieudefensie", k=2)],
 )
 
 dataset.add_case(
@@ -188,7 +204,7 @@ dataset.add_case(
     inputs=DocumentQuery(query="what is the croatias climate strategy"),
     metadata={"category": "question"},
     evaluators=[
-        DocumentMatches(
+        PrincipalMatches(
             pattern=r"(?im)\A(?=.*\bclimate\b)(?=.*\b(strategy|plan|programme)\b)(?=[\s\S]*^geography::Croatia$)",
             k=5,
         ),
@@ -237,7 +253,7 @@ dataset.add_case(
     inputs=DocumentQuery(query="erp"),
     metadata={"category": "entity name + acronym"},
     evaluators=[
-        DocumentMatches(
+        PrincipalMatches(
             pattern=r"(?i)^(?=.*\bemissions?\b)(?=.*reduction)(?=.*plan)",
             k=10,
             all_or_any="any",
@@ -250,7 +266,7 @@ dataset.add_case(
     inputs=DocumentQuery(query="necp"),
     metadata={"category": "entity name + acronym"},
     evaluators=[
-        DocumentMatches(
+        PrincipalMatches(
             pattern=r"(?i)^(?=.*\bnational\b)(?=.*\benergy\b)(?=.*\bclimate\b)(?=.*\bplan\b)",
             k=10,
             all_or_any="any",
@@ -263,7 +279,7 @@ dataset.add_case(
     inputs=DocumentQuery(query="climate action plan"),
     metadata={"category": "document type"},
     evaluators=[
-        DocumentMatches(
+        PrincipalMatches(
             pattern=r"(?i)^(?=.*\bclimate\b)(?=.*\baction\b)(?=.*\bplan\b)",
             k=10,
         ),
@@ -352,7 +368,7 @@ dataset.add_case(
     name="taxonomy",
     inputs=DocumentQuery(query="taxonomy"),
     metadata={"category": "document type"},
-    evaluators=[DocumentMatches(pattern=r"(?i)^.*taxonomy", k=5)],
+    evaluators=[PrincipalMatches(pattern=r"(?i)^.*taxonomy", k=5)],
 )
 
 dataset.add_case(
@@ -525,7 +541,7 @@ dataset.add_case(
     name="mangrove regulation",
     inputs=DocumentQuery(query="mangrove regulation"),
     metadata={"category": "rare term + common term"},
-    evaluators=[DocumentMatches(pattern=r"(?i)^.*mangrove", k=5)],
+    evaluators=[PrincipalMatches(pattern=r"(?i)^.*mangrove", k=5)],
 )
 
 dataset.add_case(
@@ -572,18 +588,18 @@ dataset.add_case(
 def run_search(
     client: SearchClient,
     input: DocumentQuery,
-) -> SearchResponse[Document]:
-    return client.documents(
+) -> SearchResponse[SearchResult]:
+    return client.principals(
         DocumentsRequest(
             query=input.query,
-            filters=principal_filter(input.filters()),
+            filters=input.filters(),
             page_size=20,
             msm=MSM,
         )
     )
 
 
-comparisons = Dataset[QueryPair, SearchPair, dict[str, str]](
+comparisons = Dataset[QueryPair, PrincipalPair, dict[str, str]](
     name="principal_comparisons",
     cases=[],
 )
@@ -609,20 +625,20 @@ comparisons.add_case(
 def run_pair(
     client: SearchClient,
     input: QueryPair,
-) -> SearchPair:
-    return SearchPair(
-        first=client.documents(
+) -> PrincipalPair:
+    return PrincipalPair(
+        first=client.principals(
             DocumentsRequest(
                 query=input.query,
-                filters=principal_filter(None),
+                filters=None,
                 page_size=20,
                 msm=MSM,
             )
         ),
-        second=client.documents(
+        second=client.principals(
             DocumentsRequest(
                 query=input.other,
-                filters=principal_filter(None),
+                filters=None,
                 page_size=20,
                 msm=MSM,
             )

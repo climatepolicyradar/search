@@ -18,7 +18,6 @@ import pytest
 from search.engines import Pagination, VespaError, dev_vespa
 from search.engines.dev_vespa import (
     DevVespaDocumentSearchEngine,
-    DevVespaLabelSearchEngine,
     DevVespaPassageSearchEngine,
 )
 from search.engines.vespa_query.client import Settings
@@ -200,42 +199,6 @@ def test_document_search_propagates_vespa_error(
         )
 
 
-def test_document_aggregations_propagates_vespa_error(
-    http_client: httpx2.AsyncClient,
-    handler: MockHandler,
-    settings: Settings,
-) -> None:
-    engine = DevVespaDocumentSearchEngine(settings=settings, httpx=http_client)
-    handler.add_error(httpx2.ConnectError("Vespa is down"))
-
-    with pytest.raises(VespaError):
-        engine.aggregations(query="needle")
-
-
-def test_labels_value_type_facets_propagates_vespa_error(
-    http_client: httpx2.AsyncClient,
-    handler: MockHandler,
-    settings: Settings,
-) -> None:
-    engine = DevVespaDocumentSearchEngine(settings=settings, httpx=http_client)
-    handler.add_error(httpx2.ConnectError("Vespa is down"))
-
-    with pytest.raises(VespaError):
-        engine.labels_value_type_facets(query="needle")
-
-
-def test_labels_type_facets_propagates_vespa_error(
-    http_client: httpx2.AsyncClient,
-    handler: MockHandler,
-    settings: Settings,
-) -> None:
-    engine = DevVespaDocumentSearchEngine(settings=settings, httpx=http_client)
-    handler.add_error(httpx2.ConnectError("Vespa is down"))
-
-    with pytest.raises(VespaError):
-        engine.labels_type_facets(query="needle")
-
-
 def test_passage_search_propagates_vespa_error(settings: Settings) -> None:
 
     def handler(_request: httpx2.Request) -> httpx2.Response:
@@ -266,22 +229,6 @@ def test_passage_get_with_context_propagates_vespa_error(settings) -> None:
 
     with pytest.raises(VespaError):
         asyncio.run(engine.aget_with_context("p_1_b_1", context=1))
-
-
-def test_label_search_propagates_vespa_error(
-    http_client: httpx2.AsyncClient,
-    handler: MockHandler,
-    settings: Settings,
-) -> None:
-    engine = DevVespaLabelSearchEngine(settings=settings, httpx=http_client)
-    handler.add_error(httpx2.ConnectError("Vespa is down"))
-
-    with pytest.raises(VespaError):
-        engine.search(
-            query="needle",
-            pagination=Pagination(page_token=1, page_size=10),
-            order_by=[],
-        )
 
 
 def test_document_search_surfaces_an_http_failure_end_to_end(

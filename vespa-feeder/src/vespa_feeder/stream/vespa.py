@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import time
+from collections.abc import Iterator
 from contextlib import suppress
+from itertools import chain
 from subprocess import PIPE, CalledProcessError, Popen, TimeoutExpired
 from tempfile import NamedTemporaryFile
-from typing import IO, Any, cast
+from typing import IO, cast
 
 import boto3
 import orjson
 
+from vespa_feeder.stream.operations import Operation, Update, is_update
 from vespa_feeder.stream.progress import VespaFeedStats
 from vespa_feeder.stream.stream import Stream
 
@@ -34,6 +38,24 @@ def get_ssm_parameter(name: str) -> str:
     return response["Parameter"]["Value"].strip()  # pyright: ignore[reportTypedDictNotRequiredAccess]
 
 
+def only_if_changed(operations: Stream[Operation]) -> Stream[Operation]:
+    """Make each update conditional on its content differing from what Vespa holds; removes pass through."""
+    for operation in operations:
+        yield _conditional(operation) if is_update(operation) else operation
+
+
+def _conditional(update: Update) -> Update:
+    document_type = update["update"].split(":")[2]
+    serialised = orjson.dumps(update, option=orjson.OPT_SORT_KEYS)
+    digest = hashlib.sha1(serialised, usedforsecurity=False).digest()
+    content_hash = int.from_bytes(digest[:8], signed=True)
+    return {
+        **update,
+        "condition": f"{document_type}.content_hash != {content_hash}",
+        "fields": {**update["fields"], "content_hash": {"assign": content_hash}},
+    }
+
+
 class VespaFeed:
     def __init__(self, target: str, application: str, token: str = "") -> None:  # nosec B107
         self._target = target
@@ -49,8 +71,13 @@ class VespaFeed:
             token=get_ssm_parameter(name="/search/vespa/write_token"),
         )
 
-    def feed(self, items: Stream[dict[str, Any]]) -> Stream[bytes]:
+    def feed(self, items: Stream[Operation]) -> Stream[bytes]:
         """Feed every item to Vespa, yielding what `vespa feed` prints as it runs."""
+        for first in items:
+            yield from self._feed_process(items=chain([first], items))
+            return
+
+    def _feed_process(self, items: Iterator[Operation]) -> Stream[bytes]:
         with (
             NamedTemporaryFile() as stderr,
             open(stderr.name, "rb") as progress,
@@ -84,7 +111,7 @@ class VespaFeed:
 
 
 def _feed(
-    items: Stream[dict[str, Any]],
+    items: Iterator[Operation],
     process: Popen[bytes],
     progress: IO[bytes],
 ) -> Stream[bytes]:
@@ -108,7 +135,7 @@ def _feed(
 
 
 def _write_items(
-    items: Stream[dict[str, Any]],
+    items: Iterator[Operation],
     process: Popen[bytes],
     progress: IO[bytes],
 ) -> Stream[bytes]:

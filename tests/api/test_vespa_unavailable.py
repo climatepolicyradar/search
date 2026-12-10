@@ -16,10 +16,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.utils import labels_engine, passages_engine
 from search.engines import ListResponse, VespaError
 
 
@@ -31,30 +29,8 @@ def document_engine() -> Generator[MagicMock, None]:
         mock_engine.last_debug_info = None
         mock_engine.aget = AsyncMock()
         mock_engine.asearch = AsyncMock()
-        mock_engine.aaggregations = AsyncMock()
-        mock_engine.alabels_value_type_facets = AsyncMock()
         mock_engine_cls.return_value = mock_engine
         yield mock_engine
-
-
-@pytest.fixture
-def passage_engine(app: FastAPI) -> Generator[MagicMock, None]:
-    mock_engine = MagicMock()
-    mock_engine.last_debug_info = None
-    mock_engine.asearch = AsyncMock()
-    app.dependency_overrides[passages_engine] = lambda: mock_engine
-    yield mock_engine
-    del app.dependency_overrides[passages_engine]
-
-
-@pytest.fixture
-def label_engine(app: FastAPI) -> Generator[MagicMock, None]:
-    mock_engine = MagicMock()
-    mock_engine.last_debug_info = None
-    mock_engine.asearch = AsyncMock()
-    app.dependency_overrides[labels_engine] = lambda: mock_engine
-    yield mock_engine
-    del app.dependency_overrides[labels_engine]
 
 
 def _assert_unavailable(response: httpx2.Response) -> None:
@@ -82,84 +58,6 @@ def test_search_documents_returns_503(
     _assert_unavailable(test_client.get("/search/documents", params={"query": "toxic"}))
 
 
-def test_search_documents_returns_503_when_only_aggregations_fail(
-    test_client: TestClient,
-    document_engine: MagicMock,
-) -> None:
-    """Search and aggregations are fanned out together; either failing is a 503."""
-    document_engine.asearch.return_value = ListResponse(
-        results=[], total_size=0, next_page_token=None
-    )
-    document_engine.aaggregations.side_effect = VespaError(
-        "Vespa is down", status_code=None
-    )
-
-    _assert_unavailable(
-        test_client.get(
-            "/search/documents",
-            params={"query": "toxic", "fields": "aggregations.labels"},
-        )
-    )
-
-
-def test_search_documents_returns_503_when_only_facets_fail(
-    test_client: TestClient,
-    document_engine: MagicMock,
-) -> None:
-    document_engine.asearch.return_value = ListResponse(
-        results=[], total_size=0, next_page_token=None
-    )
-    document_engine.aaggregations.return_value = []
-    document_engine.alabels_value_type_facets.side_effect = VespaError(
-        "Vespa is down", status_code=None
-    )
-
-    _assert_unavailable(
-        test_client.get(
-            "/search/documents",
-            params={"query": "toxic", "fields": "facets.labels.value.type"},
-        )
-    )
-
-
-def test_search_passages_returns_503(
-    test_client: TestClient,
-    passage_engine: MagicMock,
-) -> None:
-    passage_engine.asearch.side_effect = VespaError("Vespa is down", status_code=None)
-
-    _assert_unavailable(test_client.get("/search/passages", params={"query": "toxic"}))
-
-
-def test_search_labels_returns_503(
-    test_client: TestClient,
-    label_engine: MagicMock,
-) -> None:
-    label_engine.asearch.side_effect = VespaError("Vespa is down", status_code=None)
-
-    _assert_unavailable(test_client.get("/search/labels", params={"query": "toxic"}))
-
-
-@pytest.fixture
-def engine_for(
-    request: pytest.FixtureRequest,
-    document_engine: MagicMock,
-    passage_engine: MagicMock,
-    label_engine: MagicMock,
-) -> MagicMock:
-    """Resolve a route to the engine that serves it."""
-    return {
-        "/search/documents": document_engine,
-        "/search/passages": passage_engine,
-        "/search/labels": label_engine,
-    }[request.param]
-
-
-@pytest.mark.parametrize(
-    "engine_for",
-    ["/search/documents", "/search/passages", "/search/labels"],
-    indirect=True,
-)
 @pytest.mark.parametrize(
     ("upstream", "expected"),
     [
@@ -181,8 +79,7 @@ def engine_for(
 )
 def test_the_upstream_status_maps_to_the_status_we_return(
     test_client: TestClient,
-    engine_for: MagicMock,
-    request: pytest.FixtureRequest,
+    document_engine: MagicMock,
     upstream: int | None,
     expected: HTTPStatus,
 ) -> None:
@@ -192,12 +89,11 @@ def test_the_upstream_status_maps_to_the_status_we_return(
     A 4xx means we built something Vespa refused, which is a 500 to the caller.
     404 and 429 mean the same thing to both, so they pass through.
     """
-    route = request.node.callspec.params["engine_for"]
-    engine_for.asearch.side_effect = VespaError(
+    document_engine.asearch.side_effect = VespaError(
         "Vespa returned status [ctx]: upstream detail", status_code=upstream
     )
 
-    response = test_client.get(route, params={"query": "toxic"})
+    response = test_client.get("/search/documents", params={"query": "toxic"})
 
     assert response.status_code == expected
     assert response.json()["detail"] == "Vespa returned status [ctx]: upstream detail"

@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from typing import cast
 
 import boto3
@@ -10,19 +10,24 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fastmcp import Client
 from hypothesis import find
 from hypothesis import strategies as st
 from moto import mock_aws
 from pydantic import AnyHttpUrl
 
 from api.main import create_app
+from api.mcp.server import build_server
 from api.state import State
 from api.utils import documents_engine
-from relevance_tests import TestResult
 from search import Primitive
 from search.engines.vespa_query.client import Settings
-from search.identifiers import generate_id
-from search.testcase import RecallTestCase
+from tests.api.documents.storage import (
+    StubDocumentMetadataStorage,
+)
+from tests.api.labels.storage import StubLabelStorage
+from tests.api.passages.storage import StubPassageStorage
+from tests.api.search.storage import StubDocumentSearchStorage
 from tests.common_strategies import (
     document_strategy,
     label_strategy,
@@ -31,7 +36,6 @@ from tests.common_strategies import (
 from tests.engines.dev_vespa.stub_documents_search_engine import (
     StubDocumentSearchEngine,
 )
-from tests.engines.dev_vespa.stub_labels_search_engine import StubLabelSearchEngine
 from tests.http import MockHandler
 from tests.state import stub_state
 
@@ -80,15 +84,33 @@ async def state(http_client: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
 
 
 @pytest.fixture(scope="function")
-def labels(state: State) -> StubLabelSearchEngine:
-    """The label engine behind the taxonomy, as the stub it is under test."""
-    return cast(StubLabelSearchEngine, state.labels)
+def label_storage(state: State) -> StubLabelStorage:
+    """The storage behind label search and the taxonomy, as the stub it is under test."""
+    return cast(StubLabelStorage, state.label_storage)
 
 
 @pytest.fixture(scope="function")
 def documents(state: State) -> StubDocumentSearchEngine:
     """The document engine behind the taxonomy, as the stub it is under test."""
     return cast(StubDocumentSearchEngine, state.documents)
+
+
+@pytest.fixture(scope="function")
+def document_metadata(state: State) -> StubDocumentMetadataStorage:
+    """The storage behind the document graph, as the stub it is under test."""
+    return cast(StubDocumentMetadataStorage, state.document_metadata)
+
+
+@pytest.fixture(scope="function")
+def document_search(state: State) -> StubDocumentSearchStorage:
+    """The storage behind document search, as the stub it is under test."""
+    return cast(StubDocumentSearchStorage, state.document_search)
+
+
+@pytest.fixture(scope="function")
+def passage_storage(state: State) -> StubPassageStorage:
+    """The storage behind passage search, as the stub it is under test."""
+    return cast(StubPassageStorage, state.passage_storage)
 
 
 @pytest.fixture(scope="function")
@@ -119,6 +141,13 @@ def test_client(app: FastAPI) -> Generator[TestClient, None]:
     something each test has to remember.
     """
     with TestClient(app=app, base_url="http://localhost") as client:
+        yield client
+
+
+@pytest.fixture(scope="function")
+async def mcp(state: State) -> AsyncGenerator[Client, None]:
+    """An in-memory client for the search MCP, over `state`."""
+    async with Client(build_server(lifespan=lambda _: nullcontext(state))) as client:
         yield client
 
 
@@ -245,58 +274,3 @@ def generate_labels():
         return _generate_items(label_strategy, count)
 
     return _generate
-
-
-@pytest.fixture
-def simple_test_case():
-    """
-    Create a simple TestCase for testing.
-
-    :return: A TestCase instance with basic search parameters
-    :rtype: TestCase
-    """
-    return RecallTestCase(
-        search_terms="climate change",
-        expected_result_ids=["pdhcqueu"],
-        description="Test case for climate change search",
-    )
-
-
-@pytest.fixture
-def another_test_case():
-    """
-    Create a different TestCase for testing comparisons.
-
-    :return: A TestCase instance with different parameters than simple_test_case
-    :rtype: TestCase
-    """
-    return RecallTestCase(
-        search_terms="flood risk",
-        expected_result_ids=["abcdwxyz"],
-        description="Test case for flood risk search",
-    )
-
-
-@pytest.fixture
-def simple_test_result(simple_test_case, test_labels):
-    """
-    Create a simple TestResult for testing.
-
-    Uses a fixed search engine ID and test labels for consistent test behavior.
-
-    :param simple_test_case: A simple test case fixture
-    :type simple_test_case: TestCase
-    :param test_labels: List of test label objects
-    :type test_labels: list[Label]
-    :return: A TestResult instance
-    :rtype: TestResult[Label]
-    """
-    # Create a deterministic engine ID for testing
-    engine_id = generate_id("JSONLabelSearchEngine")
-
-    return TestResult(
-        test_case=simple_test_case,
-        status="passed",
-        search_engine_id=engine_id,
-        search_results=test_labels[:3],  # Use first 3 labels
-    )

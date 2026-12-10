@@ -5,6 +5,9 @@ schema documents {
             indexing: attribute | summary
             attribute: fast-search
         }
+        field content_hash type long {
+            indexing: attribute
+        }
         field title type string {
             indexing: index | summary
             index: enable-bm25
@@ -33,7 +36,6 @@ schema documents {
             field timestamp type long {}
             field relationship type string {}
             field count type int {}
-            field passages_id type string {}
         }
         field labels type array<label> {
             struct-field id {
@@ -80,7 +82,6 @@ schema documents {
             field timestamp type long {}
             field relationship type string {}
             field count type int {}
-            field passages_id type string {}
         }
         field concepts type array<concept> {
             struct-field id {
@@ -104,10 +105,6 @@ schema documents {
                 attribute: fast-search
             }
             struct-field count {
-                indexing: summary | attribute
-                attribute: fast-search
-            }
-            struct-field passages_id {
                 indexing: summary | attribute
                 attribute: fast-search
             }

@@ -1,8 +1,8 @@
 """
 E2E tests for document search: attributes, field filters, linguistics, sorting.
 
-Label-specific tests live in ``test_vespa_labels_e2e.py``; facets in
-``test_vespa_facets_e2e.py``; passages in ``test_vespa_passages_e2e.py``.
+Label-specific tests live in ``test_vespa_labels_e2e.py``; passages in
+``test_vespa_passages_e2e.py``.
 
 Spins up an isolated Vespa container on port 8089 (reused if already running).
 Set TEST_VESPA_REMOVE_CONTAINER=1 to remove the container after the test.
@@ -21,13 +21,13 @@ from typing import Any, Literal
 import httpx2
 import pytest
 import requests as req
-from cpr_contracts import Document, DocumentLabelRelationship, Label
 from polyfactory.factories.pydantic_factory import ModelFactory
 from pydantic import AnyHttpUrl
 from vespa.application import Vespa
 from vespa.deployment import VespaDocker
 
 from search.bolding import bolding_to_labels
+from search.data_in_models import Document, Label, LabelRelationship
 from search.engines import OrderBy, Pagination, VespaError
 from search.engines.dev_vespa import (
     AttributesCondition,
@@ -48,11 +48,11 @@ _TEST_SETTINGS = Settings(
 )
 
 
-class DocumentLabelRelationshipFactory(ModelFactory[DocumentLabelRelationship]):
+class LabelRelationshipFactory(ModelFactory[LabelRelationship]):
     @classmethod
     def build(
         cls, factory_use_construct: bool = False, **kwargs: Any
-    ) -> DocumentLabelRelationship:
+    ) -> LabelRelationship:
         kwargs.setdefault("timestamp", None)
         return super().build(factory_use_construct=factory_use_construct, **kwargs)
 
@@ -62,7 +62,7 @@ class DocumentFactory(ModelFactory[Document]):
     def build(cls, factory_use_construct: bool = False, **kwargs: Any) -> Document:
         if "labels" not in kwargs:
             kwargs["labels"] = [
-                DocumentLabelRelationshipFactory.build(
+                LabelRelationshipFactory.build(
                     factory_use_construct=factory_use_construct
                 )
             ]
@@ -186,8 +186,8 @@ async def _ids(
     return {doc.id for doc in docs.results}
 
 
-def _principal_label() -> DocumentLabelRelationship:
-    return DocumentLabelRelationship(
+def _principal_label() -> LabelRelationship:
+    return LabelRelationship(
         type="status",
         value=Label(
             id="status::Principal", type="status", value="Principal", labels=[]
@@ -1144,7 +1144,6 @@ def _feed_concept_counts(
                             "type": "concept",
                             "value": concept_id.removeprefix("concept::"),
                             "count": count,
-                            "passages_id": "test",
                         }
                         for concept_id, count in counts.items()
                     ]
@@ -2052,50 +2051,3 @@ async def test_nature_based_solutions_highlights_the_phrase_in_title_and_descrip
 
 
 # endregion Query rewrites (EQUIV)
-
-
-
-@pytest.mark.asyncio
-async def test_export_descriptions_are_never_bolded(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-) -> None:
-    """
-    A CSV cell is data, not a snippet.
-
-    `description` is `bolding: on` and `asearch` turns bolding off per
-    request, so the question is whether the `csv` summary's
-    `description_attribute` inherits the transform from its source. If it
-    does, every DESCRIPTION cell for a matching query carries `<hi>` markup -
-    and DESCRIPTION is in the default column set.
-    """
-    doc = DocumentFactory.build(
-        id="doc-export-bolding",
-        title="Forest strategy",
-        description="Protecting forests and the forest sector.",
-        labels=[],
-    )
-    _feed_document_with_id(vespa_app, doc)
-
-    engine = DevVespaDocumentSearchEngine(settings=_TEST_SETTINGS, httpx=live_http_client)
-    rows = await engine.export(
-        query="forest",
-        limit=10,
-        order_by=[OrderBy(field="relevance", direction="desc")],
-    )
-
-    descriptions = [row.document.description for row in rows]
-    assert descriptions == ["Protecting forests and the forest sector."]
-
-    bolding_engine = DevVespaDocumentSearchEngine(
-        settings=_TEST_SETTINGS,
-        httpx=live_http_client,
-        bolding=True,
-    )
-    searched = (await bolding_engine.asearch(
-        query="forest",
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[OrderBy(field="relevance", direction="desc")],
-    )).results
-
-    assert "<hi>forests</hi>" in (searched[0].description or "")

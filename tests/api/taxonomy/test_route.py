@@ -2,38 +2,29 @@ from http import HTTPStatus
 
 from fastapi.testclient import TestClient
 
+from api.labels.models import VespaLabel, VespaLabelRelationship
 from api.state import State
-from search.data_in_models import Label, LabelRelationship
 from search.engines import VespaError
-from search.label import LabelSearchResult
-from tests.engines.dev_vespa.stub_documents_search_engine import (
-    StubDocumentSearchEngine,
-)
-from tests.engines.dev_vespa.stub_labels_search_engine import StubLabelSearchEngine
+from tests.api.labels.storage import StubLabelStorage
+from tests.api.search.storage import StubDocumentSearchStorage
 
-CONCEPT = Label(
+CONCEPT = VespaLabel(
     id="concept::Q1",
     type="concept",
     value="Flooding",
-    labels=[],
 )
 
-KEYWORD = Label(
+KEYWORD = VespaLabel(
     id="keyword::Flood",
     type="keyword",
     value="Flood",
-    labels=[LabelRelationship(type="subconcept_of", value=CONCEPT)],
-
+    labels=[VespaLabelRelationship(relationship="subconcept_of", id="concept::Q1", type="concept", value="Flooding")],
 )
 VESPA_DOWN = VespaError("Vespa is down", status_code=None)
 
 
-def _fetched(label: Label) -> LabelSearchResult:
-    return LabelSearchResult.model_validate({**label.model_dump(), "alternative_labels": []})
-
-
-async def _load(state: State, labels: StubLabelSearchEngine) -> None:
-    labels.add_all_labels_response([_fetched(CONCEPT), _fetched(KEYWORD)])
+async def _load(state: State, label_storage: StubLabelStorage) -> None:
+    label_storage.add(CONCEPT, KEYWORD)
     await state.taxonomy._refresh()
 
 
@@ -44,11 +35,11 @@ def _nodes(response: dict) -> dict[str, dict]:
 async def test_a_count_lands_on_its_node(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
+    document_search: StubDocumentSearchStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({"concept::Q1": 7})
+    await _load(state, label_storage)
+    document_search.count_labels({"concept::Q1": 7})
     response = test_client.get("/search/labels:taxonomy")
     assert _nodes(response.json())["concept::Q1"]["count"] == 7
 
@@ -56,11 +47,9 @@ async def test_a_count_lands_on_its_node(
 async def test_a_label_vespa_counted_nothing_for_is_zero(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({})
+    await _load(state, label_storage)
     response = test_client.get("/search/labels:taxonomy")
     assert _nodes(response.json())["concept::Q1"]["count"] == 0
 
@@ -68,11 +57,11 @@ async def test_a_label_vespa_counted_nothing_for_is_zero(
 async def test_a_pattern_returns_the_minimal_connecting_tree(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
+    document_search: StubDocumentSearchStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({"keyword::Flood": 3})
+    await _load(state, label_storage)
+    document_search.count_labels({"keyword::Flood": 3})
     response = test_client.get("/search/labels:taxonomy", params={"include": "**/keyword::*"})
     nodes = response.json()["data"]
     assert [node["id"] for node in nodes] == ["concept::Q1"]
@@ -82,23 +71,20 @@ async def test_a_pattern_returns_the_minimal_connecting_tree(
 async def test_the_ancestors_kept_are_counted_too(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
+    document_search: StubDocumentSearchStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({})
+    await _load(state, label_storage)
     test_client.get("/search/labels:taxonomy", params={"include": "**/keyword::*"})
-    assert documents.label_counts_requests[0].label_types == ["concept", "keyword"]
+    assert document_search.label_counts_requests[-1].label_types == ["concept", "keyword"]
 
 
 async def test_a_pattern_returns_the_tree_leading_to_the_match(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({})
+    await _load(state, label_storage)
     response = test_client.get("/search/labels:taxonomy", params={"include": "**/keyword::Flood"})
     nodes = response.json()["data"]
     assert [node["id"] for node in nodes] == ["concept::Q1"]
@@ -108,11 +94,9 @@ async def test_a_pattern_returns_the_tree_leading_to_the_match(
 async def test_a_match_under_another_match_stays_nested(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({})
+    await _load(state, label_storage)
     response = test_client.get(
         "/search/labels:taxonomy",
         params={"include": ["**/concept::*", "**/keyword::Flood"]},
@@ -125,36 +109,55 @@ async def test_a_match_under_another_match_stays_nested(
 async def test_a_query_narrows_the_documents_counted(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
+    document_search: StubDocumentSearchStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({})
+    await _load(state, label_storage)
     test_client.get("/search/labels:taxonomy", params={"query": "flood"})
-    assert documents.label_counts_requests[0].query == "flood"
+    assert document_search.label_counts_requests[-1].query == "flood"
 
 
 async def test_without_a_query_every_document_is_counted(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
+    document_search: StubDocumentSearchStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({})
+    await _load(state, label_storage)
     test_client.get("/search/labels:taxonomy")
-    assert documents.label_counts_requests[0].query is None
+    assert document_search.label_counts_requests[-1].query is None
 
 
 async def test_children_are_nested_under_their_parent(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response({})
+    await _load(state, label_storage)
     response = test_client.get("/search/labels:taxonomy")
+    children = _nodes(response.json())["concept::Q1"]["children"]
+    assert [child["id"] for child in children] == ["keyword::Flood"]
+
+
+async def test_prune_drops_a_subtree_with_no_documents(
+    test_client: TestClient,
+    state: State,
+    label_storage: StubLabelStorage,
+) -> None:
+    await _load(state, label_storage)
+    response = test_client.get("/search/labels:taxonomy", params={"prune": "true"})
+    assert response.json()["data"] == []
+
+
+async def test_prune_keeps_an_uncounted_parent_of_a_counted_child(
+    test_client: TestClient,
+    state: State,
+    label_storage: StubLabelStorage,
+    document_search: StubDocumentSearchStorage,
+) -> None:
+    await _load(state, label_storage)
+    document_search.count_labels({"keyword::Flood": 2})
+    response = test_client.get("/search/labels:taxonomy", params={"prune": "true"})
     children = _nodes(response.json())["concept::Q1"]["children"]
     assert [child["id"] for child in children] == ["keyword::Flood"]
 
@@ -167,11 +170,11 @@ def test_an_unloaded_taxonomy_is_unavailable(test_client: TestClient) -> None:
 async def test_a_failed_count_is_unavailable(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
-    documents: StubDocumentSearchEngine,
+    label_storage: StubLabelStorage,
+    document_search: StubDocumentSearchStorage,
 ) -> None:
-    await _load(state, labels)
-    documents.add_label_counts_response(VESPA_DOWN)
+    await _load(state, label_storage)
+    document_search.fail_with(VESPA_DOWN)
     response = test_client.get("/search/labels:taxonomy")
     assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
@@ -179,8 +182,8 @@ async def test_a_failed_count_is_unavailable(
 async def test_malformed_filters_are_rejected(
     test_client: TestClient,
     state: State,
-    labels: StubLabelSearchEngine,
+    label_storage: StubLabelStorage,
 ) -> None:
-    await _load(state, labels)
+    await _load(state, label_storage)
     response = test_client.get("/search/labels:taxonomy", params={"filters": "{not json"})
     assert response.status_code == HTTPStatus.BAD_REQUEST

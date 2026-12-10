@@ -163,15 +163,6 @@ def test_unknown_iso3_code_is_rejected_not_silently_empty():
         build_filter(geographies=["ZZZ"])
 
 
-def test_principals_only_adds_the_principal_label():
-    tree = build_filter(principals_only=True)
-
-    assert tree is not None
-    (group,) = tree.filters
-    assert isinstance(group, Filter)
-    assert label_ids(group) == ["status::Principal"]
-
-
 def test_regions_are_ored_region_label_ids():
     tree = build_filter(regions=["Sub-Saharan Africa", "South Asia"])
 

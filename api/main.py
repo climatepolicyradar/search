@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.types import Lifespan
 
-from api.download import BaseUrlRequired
+from api.download.schemas import BaseUrlRequired
 from api.errors import vespa_error_status
 from api.health import router as health_router
 from api.mcp.server import build_server
@@ -25,6 +25,7 @@ from api.search_metrics import SearchMetrics
 from api.settings import settings
 from api.state import State
 from api.taxonomy.service import TaxonomyNotLoadedError
+from api.vespa.query import UnsupportedFilter
 from search.engines import VespaError
 from search.log import get_logger
 
@@ -136,6 +137,20 @@ async def handle_base_url_required(request: Request, _exc: BaseUrlRequired) -> J
     )
 
 
+async def handle_unsupported_filter(request: Request, exc: UnsupportedFilter) -> JSONResponse:
+    """Reject a search filtering on a field its schema can't filter on."""
+    logger.warning(
+        "Rejected: unsupported filter field=%r method=%s path=%s",
+        exc.field,
+        request.method,
+        request.url.path,
+    )
+    return JSONResponse(
+        status_code=HTTPStatus.BAD_REQUEST,
+        content={"detail": f"Filtering on {exc.field!r} is not supported."},
+    )
+
+
 async def handle_taxonomy_not_loaded(
     request: Request,
     exc: TaxonomyNotLoadedError,
@@ -208,11 +223,10 @@ async def log_request_lifecycle(request: Request, call_next):
         duration_ms=duration_ms,
     )
 
-    # The load balancer polls the health check every ~30s per task and the
-    # Grafana synthetic checks poll one route per probe every minute from each
-    # location, while a failing probe already logs its own exception in
-    # `api.health.run_probe` - so a lifecycle line anywhere under /health only
-    # adds volume. Metrics are still recorded.
+    # The load balancer polls the health check every ~30s per task, while a
+    # failing probe already logs its own exception in `api.health.run_probe` -
+    # so a lifecycle line anywhere under /health only adds volume. Metrics are
+    # still recorded.
     if route_path.startswith(HEALTH_ROUTE_PATH):
         return response
     # A failed MCP tool call is still an HTTP 200, so this line would say
@@ -320,6 +334,7 @@ def create_app(lifespan: Lifespan[FastAPI]) -> FastAPI:
     )
     app.exception_handler(VespaError)(handle_vespa_error)
     app.exception_handler(BaseUrlRequired)(handle_base_url_required)
+    app.exception_handler(UnsupportedFilter)(handle_unsupported_filter)
     app.exception_handler(TaxonomyNotLoadedError)(handle_taxonomy_not_loaded)
     app.middleware("http")(log_request_lifecycle)
     app.middleware("http")(serve_mcp_without_trailing_slash)

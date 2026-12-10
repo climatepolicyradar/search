@@ -36,7 +36,6 @@ class LabelRelationship(BaseModel):
     value: Label
     timestamp: datetime | None = None
     # 👇 These are experimental and should not be relied on
-    passages_id: str | None = None
     count: int | None = None
     # Only present when this concept has been aggregated onto a Principal
     # document from one of its related documents.

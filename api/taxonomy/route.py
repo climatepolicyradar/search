@@ -1,13 +1,12 @@
 from fastapi import APIRouter, Query
 from opentelemetry import trace
 
-from api.filters import DocumentsFilterDep
 from api.models import ItemResponse
 from api.responses import TAXONOMY_RESPONSES
+from api.search.deps import SearchFilterDep
 from api.taxonomy.deps import TaxonomyServiceDep
 from api.taxonomy.models import TaxonomyNode
 from api.utils import MsmQuery
-from search.engines.dev_vespa import _DEFAULT_MSM
 
 router = APIRouter(tags=["taxonomy"])
 
@@ -18,7 +17,7 @@ router = APIRouter(tags=["taxonomy"])
     responses=TAXONOMY_RESPONSES,
 )
 async def read_taxonomy(
-    filters: DocumentsFilterDep,
+    filters: SearchFilterDep,
     service: TaxonomyServiceDep,
     include: list[str] | None = Query(
         None,
@@ -32,7 +31,8 @@ async def read_taxonomy(
         ),
     ),
     query: str | None = Query(None, description="What are you looking for?"),
-    msm: MsmQuery = _DEFAULT_MSM,
+    msm: MsmQuery = 0.0,
+    prune: bool = Query(False, description="Drop nodes with no documents beneath them."),
 ) -> ItemResponse[list[TaxonomyNode]]:
     """Lists the label trees matching the given patterns, with document counts."""
     span = trace.get_current_span()
@@ -50,5 +50,6 @@ async def read_taxonomy(
             filters=filters,
             query=query,
             msm=msm,
+            prune=prune,
         )
     )

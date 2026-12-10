@@ -1,59 +1,44 @@
 name: Pulumi Up
 
+# The deploy of one Pulumi stack, with one definition. `merge_to_main.yml` calls
+# it once per stack of each project a merge affects; a person runs it directly
+# to redeploy a stack without a merge. Everything else it needs (the directory,
+# whether the project uses AWS) is read from .github/projects.json, which is also
+# what the pull request previews are built from. It refuses a stack the project
+# does not have, so a manual run cannot invent one.
 on:
-  # checkov:skip=CKV_GHA_7: this is a deploy workflow, not a build; the environment input selects the target stack and does not affect a build artifact
+  # checkov:skip=CKV_GHA_7: this is a deploy workflow, not a build; the stack input selects the target and does not affect a build artifact
   workflow_dispatch:
     inputs:
-      environment:
-        description: Pulumi stack environment to deploy
+      project:
+        description: Pulumi project to deploy
+        type: choice
+        # Keep in step with .github/projects.json: a choice list cannot be read
+        # from a file.
+        options:
+          - search
+          - search-review-stack-shared-resources
+          - search-k6
+          - search-observability
+          - relevance
+        required: true
+      stack:
+        description: Stack to deploy, which is also the GitHub environment
         type: choice
         options:
           - production
-          - staging
         default: production
         required: true
-      working-directory:
-        description: Directory containing the Pulumi project to deploy
-        type: string
-        default: ./infra
-        required: true
-      stack:
-        description: Pulumi stack to deploy (org/project/stack)
-        type: string
-        default: climatepolicyradar/search
-        required: true
-      aws-role:
-        description: >-
-          IAM role name to assume for this project's deploy (e.g.
-          search-production-github-actions). Leave empty for a project with no
-          AWS resources (e.g. k6/infra, which only touches Grafana Cloud) — the
-          AWS credentials step is skipped entirely.
-        type: string
-        default: search-production-github-actions
-        required: false
   workflow_call:
     inputs:
-      environment:
-        description: Pulumi stack environment to deploy
+      project:
+        description: Pulumi project name, as in .github/projects.json
         type: string
         required: true
-      working-directory:
-        description: Directory containing the Pulumi project to deploy
-        type: string
-        default: ./infra
-        required: false
       stack:
-        description: Pulumi stack to deploy (org/project/stack)
+        description: Stack to deploy, which is also the GitHub environment
         type: string
-        default: climatepolicyradar/search
-        required: false
-      aws-role:
-        description: >-
-          IAM role name to assume for this project's deploy. Leave empty for a
-          project with no AWS resources — the AWS credentials step is skipped.
-        type: string
-        default: search-production-github-actions
-        required: false
+        required: true
 
 permissions:
   contents: write
@@ -62,34 +47,63 @@ permissions:
 
 jobs:
   pulumi_up:
+    name: Pulumi Up (${{ inputs.project }} / ${{ inputs.stack }})
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.stack }}
     steps:
       - uses: actions/checkout@v7
-      - if: inputs.aws-role != ''
+
+      - name: Resolve the project's deploy settings
+        id: project
+        env:
+          PROJECT: ${{ inputs.project }}
+          STACK: ${{ inputs.stack }}
+        run: |
+          set -euo pipefail
+          entry="$(jq -e -c --arg p "${PROJECT}" \
+            '.[] | select(.project == $p)' .github/projects.json)" \
+            || { echo "::error::${PROJECT} is not in .github/projects.json."; exit 1; }
+          # A stack the project does not have cannot be deployed to. Caught here
+          # rather than as a confusing Pulumi "no stack named" error.
+          jq -e --arg s "${STACK}" '.stacks | index($s)' <<<"${entry}" >/dev/null \
+            || { echo "::error::${PROJECT} has no ${STACK} stack."; exit 1; }
+          {
+            echo "work-dir=$(jq -r '.["work-dir"]' <<<"${entry}")"
+            echo "aws=$(jq -r '.aws' <<<"${entry}")"
+            # The CI role is named ci-<pulumi project>-<environment> in cpr-aws-iam.
+            echo "aws-role=ci-${PROJECT}-${STACK}"
+            echo "stack-name=climatepolicyradar/${PROJECT}/${STACK}"
+          } >>"$GITHUB_OUTPUT"
+
+      # A project with no AWS resources (k6, observability and relevance only
+      # touch Grafana Cloud) has no CI role, so the step is skipped.
+      - if: steps.project.outputs.aws == 'true'
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ inputs.aws-role }}
-          role-session-name: GitHub_Pulumi_up_${{ inputs.environment }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/ci/${{ steps.project.outputs.aws-role }}
+          role-session-name: pulumi-up-${{ inputs.project }}-${{ inputs.stack }}
           aws-region: eu-west-1
-          # checkov:skip=CKV_GHA_7: this is a deploy workflow, not a build; the environment input selects the target stack and does not affect a build artifact
+          # checkov:skip=CKV_GHA_7: this is a deploy workflow, not a build; the stack input selects the target and does not affect a build artifact
           # trunk-ignore(actionlint/action): aws-profile is a valid v6 input; actionlint's popular-actions metadata is stale
-          aws-profile: ${{ inputs.environment }}
+          aws-profile: ${{ inputs.stack }}
       - uses: astral-sh/setup-uv@v7
       - uses: extractions/setup-just@v4
       - run: just install
       - uses: pulumi/actions@v7
         env:
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
-      - working-directory: ${{ inputs.working-directory }}
-        run: pulumi up --stack ${{ inputs.stack }}/${{ inputs.environment }} --yes --skip-preview
+      - working-directory: ${{ steps.project.outputs.work-dir }}
+        # Applies without prompting. Safe here because the pull request that
+        # introduced the change already previewed it against the same stack.
+        run: pulumi up --stack "${STACK_NAME}" --yes --skip-preview
         env:
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
+          STACK_NAME: ${{ steps.project.outputs.stack-name }}
   notify-failure:
     needs: pulumi_up
     if: failure()
     uses: ./.github/workflows/notify-deploy-failure.yml
     secrets: inherit
     with:
-      environment: ${{ inputs.environment }}
-      heading: pulumi up of ${{ inputs.stack }} failed
+      environment: ${{ inputs.stack }}
+      heading: pulumi up of ${{ inputs.project }} / ${{ inputs.stack }} failed

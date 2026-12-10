@@ -1,0 +1,427 @@
+schema candidate_search_result {
+    document candidate_search_result {
+        field id type string {
+            indexing: attribute | summary
+            attribute: fast-search
+        }
+
+        field type type string {
+            indexing: attribute | summary
+        }
+
+        field content_hash type long {
+            indexing: attribute
+        }
+
+        field slug type string {
+            indexing: attribute | summary
+        }
+
+        field title type string {
+            indexing: index | summary
+            index: enable-bm25
+            stemming: multiple
+            linguistics {
+                profile {
+                    index: title_index_analysis_kstem
+                    search: passage_analysis_kstem
+                }
+            }
+            bolding: on
+        }
+
+        field description type string {
+            indexing: index | summary
+            stemming: multiple
+            linguistics {
+                profile: passage_analysis_kstem
+            }
+            bolding: on
+        }
+
+        field published_date type long {
+            indexing: attribute | summary
+        }
+
+        field created_at type long {
+            indexing: attribute | summary
+        }
+
+        field last_updated_date type long {
+            indexing: attribute | summary
+        }
+
+        struct label_link {
+            field id type string {}
+            field relationship type string {}
+        }
+
+        field labels type array<label_link> {
+            indexing: summary
+            struct-field id {
+                indexing: attribute
+                attribute: fast-search
+            }
+            struct-field relationship {
+                indexing: attribute
+            }
+        }
+
+        field child_titles type array<string> {
+            indexing: index
+            index: enable-bm25
+            stemming: multiple
+            linguistics {
+                profile {
+                    index: title_index_analysis_kstem
+                    search: passage_analysis_kstem
+                }
+            }
+        }
+
+        field passage_texts type array<string> {
+            indexing: index
+            stemming: multiple
+            linguistics {
+                profile: passage_analysis_kstem
+            }
+        }
+
+        field geography_names type array<string> {
+            indexing: index
+            linguistics {
+                profile {
+                    index: geo_analysis
+                    search: geo_analysis_search
+                }
+            }
+        }
+
+        field case_numbers type array<string> {
+            indexing: index | attribute
+            stemming: none
+            match: exact
+        }
+
+        field project_ids type array<string> {
+            indexing: index | attribute
+            stemming: none
+            match: exact
+        }
+
+        field concept_counts type tensor<float>(concept{}) {
+            indexing: attribute
+        }
+    }
+
+    field title_sort type string {
+        indexing: input title | attribute
+        attribute {
+            sorting {
+                function: uca
+                strength: primary
+                locale: en_US
+            }
+        }
+    }
+
+    field title_geo type string {
+        indexing: input title . " " . (input geography_names | join " ") | index
+        index: enable-bm25
+        stemming: multiple
+        linguistics {
+            profile {
+                index: title_index_analysis_kstem
+                search: passage_analysis_kstem
+            }
+        }
+    }
+
+    field title_not_stemmed type string {
+        indexing: input title | index | summary
+        index: enable-bm25
+        bolding: on
+        stemming: none
+        linguistics { profile: exact_analysis }
+    }
+
+    field description_not_stemmed type string {
+        indexing: input description | index | summary
+        index: enable-bm25
+        bolding: on
+        stemming: none
+        linguistics { profile: exact_analysis }
+    }
+
+    field passage_texts_not_stemmed type array<string> {
+        indexing: input passage_texts | index
+        index: enable-bm25
+        stemming: none
+        linguistics { profile: exact_analysis }
+    }
+
+    fieldset identifiers {
+        fields: case_numbers, project_ids
+    }
+
+    fieldset default {
+        fields: title, description, passage_texts, title_geo, child_titles
+    }
+
+    fieldset geographies {
+        fields: geography_names
+    }
+
+    fieldset exact {
+        fields: title_not_stemmed, description_not_stemmed, passage_texts_not_stemmed
+    }
+
+    rank-profile default {
+        inputs {
+            query(title_weight) double: 3.0
+            query(description_weight) double: 1.0
+            query(passages_weight) double: 1.0
+            query(geographies_weight) double: 1.0
+            query(identifier_weight) double: 10000.0
+        }
+    }
+
+    rank-profile nativerank inherits default {
+        inputs {
+            query(topic_q) tensor<float>(concept{})
+            query(topic_weight) double: 1.0
+            query(exact_weight) double: 1.0
+        }
+
+        function title_score () {
+            expression {
+                query(title_weight) * nativeRank(title)
+                + nativeProximity(title)
+                + fieldMatch(title).fieldCompleteness
+            }
+        }
+
+        function description_score () {
+            expression: query(description_weight) * nativeRank(description)
+        }
+
+        function passages_score () {
+            expression: query(passages_weight) * nativeRank(passage_texts)
+        }
+
+        function geographies_score () {
+            expression: query(geographies_weight) * matches(geography_names)
+        }
+
+        function identifiers_score() {
+            expression: query(identifier_weight) * (nativeRank(case_numbers) + nativeRank(project_ids))
+        }
+
+        function topic_score() {
+            expression {
+                query(topic_weight)
+                * sum(map(attribute(concept_counts), f(x)(log(1 + x))) * query(topic_q))
+            }
+        }
+
+        function exact_phrase_score() {
+            expression {
+                query(exact_weight) * (
+                    bm25(title_not_stemmed)
+                    + bm25(description_not_stemmed)
+                    + bm25(passage_texts_not_stemmed)
+                )
+            }
+        }
+
+        first-phase {
+            expression {
+                title_score()
+                + description_score()
+                + passages_score()
+                + geographies_score()
+                + identifiers_score()
+                + topic_score()
+                + exact_phrase_score()
+            }
+        }
+
+        summary-features {
+            title_score()
+            description_score()
+            passages_score()
+            geographies_score()
+            nativeRank(title)
+            nativeRank(description)
+            nativeRank(passage_texts)
+            nativeProximity(title)
+            fieldMatch(title).fieldCompleteness
+            identifiers_score()
+            topic_score()
+        }
+    }
+
+    rank-profile bm25 inherits nativerank {
+        inputs {
+            query(title_weight) double: 1.0
+            query(title_proximity_weight) double: 2.0
+        }
+
+        function title_score () {
+            expression {
+                query(title_weight) * fieldMatch(title).completeness * bm25(title)
+                + query(title_proximity_weight) * nativeProximity(title)
+            }
+        }
+
+        first-phase {
+            expression {
+                title_score()
+                + description_score()
+                + passages_score()
+                + geographies_score()
+                + identifiers_score()
+                + topic_score()
+                + exact_phrase_score()
+            }
+        }
+
+        summary-features {
+            title_score()
+            description_score()
+            passages_score()
+            geographies_score()
+            bm25(title)
+            fieldMatch(title).completeness
+            fieldMatch(title).queryCompleteness
+            fieldMatch(title).fieldCompleteness
+            fieldMatch(title).significance
+            nativeProximity(title)
+            identifiers_score()
+            topic_score()
+        }
+    }
+
+    rank-profile bm25-title-geo inherits bm25 {
+        inputs {
+            query(passages_breadth_weight) double: 0.1
+            query(msm) double: 0.0
+        }
+
+        rank-properties {
+            elementSimilarity(passage_texts).output.coverageSum: "sum(q)"
+            elementSimilarity(passage_texts).output.matchCount: "sum(w)"
+            elementSimilarity(passage_texts).output.maxCoverage: "max(q)"
+        }
+
+        function coverage() {
+            expression {
+                max(
+                    max(
+                        max(fieldMatch(title_geo).queryCompleteness, textSimilarity(description).queryCoverage),
+                        elementSimilarity(passage_texts).maxCoverage
+                    ),
+                    max(matches(case_numbers), matches(project_ids))
+                )
+            }
+        }
+
+        function title_score () {
+            expression {
+                query(title_weight) * fieldMatch(title_geo).completeness * bm25(title_geo)
+                + query(title_proximity_weight) * nativeProximity(title_geo)
+            }
+        }
+
+        function passages_breadth_score() {
+            expression: query(passages_breadth_weight) * log(1 + elementSimilarity(passage_texts).coverageSum)
+        }
+
+        function relevance_score() {
+            expression {
+                title_score()
+                + description_score()
+                + passages_score()
+                + passages_breadth_score()
+                + geographies_score()
+                + identifiers_score()
+                + topic_score()
+                + exact_phrase_score()
+            }
+        }
+
+        first-phase {
+            expression: if (coverage() < query(msm), -1, relevance_score())
+            rank-score-drop-limit: -0.5
+        }
+
+        summary-features {
+            title_score()
+            description_score()
+            passages_score()
+            passages_breadth_score()
+            geographies_score()
+            bm25(title_geo)
+            fieldMatch(title_geo).completeness
+            fieldMatch(title_geo).queryCompleteness
+            fieldMatch(title_geo).fieldCompleteness
+            nativeProximity(title_geo)
+            identifiers_score()
+            topic_score()
+            elementSimilarity(passage_texts).coverageSum
+            elementSimilarity(passage_texts).matchCount
+            elementSimilarity(passage_texts).maxCoverage
+            textSimilarity(description).queryCoverage
+            coverage()
+            exact_phrase_score()
+        }
+    }
+
+    rank-profile unranked {
+        inputs {
+            query(msm) double: 0.0
+        }
+
+        rank-properties {
+            elementSimilarity(passage_texts).output.maxCoverage: "max(q)"
+        }
+
+        function coverage() {
+            expression {
+                max(
+                    max(
+                        max(fieldMatch(title_geo).queryCompleteness, textSimilarity(description).queryCoverage),
+                        elementSimilarity(passage_texts).maxCoverage
+                    ),
+                    max(matches(case_numbers), matches(project_ids))
+                )
+            }
+        }
+
+        first-phase {
+            expression: if (coverage() < query(msm), -1, 1)
+            rank-score-drop-limit: -0.5
+        }
+    }
+
+    document-summary search {
+        summary id {}
+        summary type {}
+        summary slug {}
+        summary title {}
+        summary description {}
+        summary published_date {}
+        summary created_at {}
+        summary last_updated_date {}
+        summary labels {}
+    }
+
+    document-summary ids {
+        summary id {}
+    }
+
+    document-summary search-exact inherits search {
+        summary title_not_stemmed {}
+        summary description_not_stemmed {}
+    }
+}

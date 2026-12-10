@@ -2,25 +2,30 @@
 
 import pytest
 
-from search.engines.vespa_query.query_text_modifiers import _parse_query, _strip_quotes
+from search.engines.vespa_query.query_text_modifiers import (
+    ParsedQuery,
+    _parse_query,
+    _strip_quotes,
+)
 
 
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
-        ('UK "climate act"', ("UK", ["climate act"])),
-        ('"net zero" "by 2050"', ("", ["net zero", "by 2050"])),
-        ('"climate act', ("", ["climate act"])),  # unclosed trailing quote
-        ('"net zero"', ("", ["net zero"])),
-        ('"$100"', ("", ["$100"])),
-        ('brazil "net zero" policy', ("brazil policy", ["net zero"])),
-        ("climate change", ("climate change", [])),
-        ('"nature-based solutions"', ("", ["nature-based solutions"])),
-        ('"---"', ("", [])),
-        ("", ("", [])),
+        ('UK "climate act"', ParsedQuery(free_text="UK", phrases=["climate act"])),
+        ('"net zero" "by 2050"', ParsedQuery(free_text="", phrases=["net zero", "by 2050"])),
+        ('"climate act', ParsedQuery(free_text="", phrases=["climate act"])),  # unclosed trailing quote
+        ('"net zero"', ParsedQuery(free_text="", phrases=["net zero"])),
+        ('"$100"', ParsedQuery(free_text="", phrases=["$100"])),
+        ('brazil "net zero" policy', ParsedQuery(free_text="brazil policy", phrases=["net zero"])),
+        ("climate change", ParsedQuery(free_text="climate change", phrases=[])),
+        ('"nature-based solutions"', ParsedQuery(free_text="", phrases=["nature-based solutions"])),
+        ('"---"', ParsedQuery(free_text="", phrases=[])),
+        ("", ParsedQuery(free_text="", phrases=[])),
+        (None, ParsedQuery(free_text="", phrases=[])),
     ],
 )
-def test_parse_query(query: str, expected: tuple[str, list[str]]) -> None:
+def test_parse_query(query: str | None, expected: ParsedQuery) -> None:
     assert _parse_query(query) == expected
 
 
