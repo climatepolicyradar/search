@@ -66,6 +66,14 @@ schema document_metadata {
             indexing: attribute | summary
         }
 
+        field core_object type string {
+            indexing: attribute | summary
+        }
+
+        field original_case_name type string {
+            indexing: attribute | summary
+        }
+
         field provider_id type long {
             indexing: attribute | summary
         }
@@ -108,6 +116,7 @@ schema document_metadata {
 
         field child_ids type array<string> {
             indexing: attribute | summary
+            attribute: fast-search
         }
 
         field root_ids type array<string> {
@@ -156,6 +165,8 @@ schema document_metadata {
         summary action_taken {}
         summary case_number {}
         summary case_status {}
+        summary core_object {}
+        summary original_case_name {}
         summary provider_id {}
         summary project_id {}
         summary project_url {}
