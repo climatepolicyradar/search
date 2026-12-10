@@ -5,12 +5,23 @@ from fastmcp.dependencies import Depends as McpDepends
 
 from api.filters import FILTERS_GRAMMAR_DESCRIPTION, _filters_dependency
 from api.search.service import SearchService
+from api.search.storage import DocumentSearchStorage
 from api.state import StateDep
 from search.engines.vespa_query.filters import Filter
 
 
 def _search_service(state: StateDep) -> SearchService:
     return state.search_service
+
+
+def _document_search_storage(state: StateDep) -> DocumentSearchStorage:
+    return state.document_search
+
+
+DocumentSearchStorageDep = Annotated[
+    DocumentSearchStorage,
+    Depends(_document_search_storage),
+]
 
 
 SearchServiceDep = Annotated[
