@@ -181,12 +181,12 @@ Check it worked:
 This is PR 2. Start it any time, but merge it only after step 4's re-feed has
 been checked. Only the parts that match what the field is for.
 
-| For           | Change                                                                                                                                                                                                                                                                                        |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sorting       | Add the public name to `sort_field_to_vespa_field_map` and a branch in `_document_sort_ranking_string` (`search/engines/vespa_query/sorting.py`). Add it to `DOCUMENTS_ORDER_BY_DESCRIPTION` (`api/utils.py`)                                                                                 |
-| Range filters | Add the public name to `AttributesCondition.field` and handle it in `_build_condition_yql` (`search/engines/vespa_query/filters.py`), as `attributes.published_date` does. If callers send ISO dates, convert them at the boundary in `api/filters.py`                                        |
-| Other filters | Map the public name to the Vespa field in `documents_filter_field_to_vespa_field_map` (`search/engines/dev_vespa/documents_search_engine.py`)                                                                                                                                                 |
-| Returning it  | `/documents` returns the data-in `Document` shape (`search/data_in_models.py`), and a value in `attributes` already comes back through it. Don't add top-level keys to that shared shape. For other summaries, add it to the engine's model for that summary, e.g. `ExportDocument` for `csv` |
+| For           | Change                                                                                                                                                                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sorting       | Add the public name to `sort_field_to_vespa_field_map` and a branch in `_document_sort_ranking_string` (`search/engines/vespa_query/sorting.py`). Add it to `DOCUMENTS_ORDER_BY_DESCRIPTION` (`api/utils.py`)                                                |
+| Range filters | Add the public name to `AttributesCondition.field` and handle it in `_build_condition_yql` (`search/engines/vespa_query/filters.py`), as `attributes.published_date` does. If callers send ISO dates, convert them at the boundary in `api/filters.py`       |
+| Other filters | Map the public name to the Vespa field in `documents_filter_field_to_vespa_field_map` (`search/engines/dev_vespa/documents_search_engine.py`)                                                                                                                |
+| Returning it  | `/documents` returns the data-in `Document` shape (`search/data_in_models.py`), and a value in `attributes` already comes back through it. Don't add top-level keys to that shared shape. For other summaries, add it to the engine's model for that summary |
 
 Tests:
 

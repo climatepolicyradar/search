@@ -4,11 +4,10 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import HttpUrl
+from fastapi.responses import PlainTextResponse
 
 from api.documents.routes import router as documents_router
-from api.download import Column, fetch_csv
+from api.download.routes import router as download_router
 from api.filters import DocumentsFilterDep
 from api.geographies_taxonomy import geographies_taxonomy
 from api.health import router as health_router
@@ -23,7 +22,6 @@ from api.sitemap.routes import router as sitemap_router
 from api.state import HttpxDep
 from api.taxonomy.route import router as taxonomy_router
 from api.utils import (
-    DocumentsEngineDep,
     MsmQuery,
     documents_order_by,
     pagination,
@@ -46,6 +44,7 @@ router.include_router(taxonomy_router)
 router.include_router(sitemap_router)
 router.include_router(documents_router)
 router.include_router(search_router)
+router.include_router(download_router)
 router.include_router(passages_router)
 router.include_router(labels_router)
 
@@ -60,63 +59,6 @@ def read_llms_txt() -> str:
     @see: https://llmstxt.org
     """
     return LLMS_TXT_PATH.read_text(encoding="utf-8")
-
-
-@router.get(
-    "/documents:download",
-    responses=SEARCH_RESPONSES,
-)
-async def download_documents(
-    filters: DocumentsFilterDep,
-    engine: DocumentsEngineDep,
-    query: str | None = Query(None, description="What are you looking for?"),
-    order_by: list[OrderBy] = Depends(documents_order_by),
-    max_results: int = Query(
-        500,
-        gt=0,
-        le=500,
-        description=(
-            "Maximum number of documents to include, most-relevant first. "
-            "Defaults to 500, which is also the maximum."
-        ),
-    ),
-    columns: list[Column] | None = Query(
-        None,
-        description=(
-            "The columns to include, in the order given. Repeat the parameter "
-            "per column. Omitted gives the default column set."
-        ),
-    ),
-    base_url: HttpUrl | None = Query(
-        None,
-        description=(
-            "Origin of the app the download is for, e.g. "
-            "https://app.climatepolicyradar.org. Required when URL or "
-            "BUNDLE_URL is among the columns."
-        ),
-    ),
-):
-    """
-    Download the current search's results as a CSV, one row per document.
-
-    Path is `/documents:download` (an AIP-136 custom method on the
-    `documents` resource, @see: https://google.aip.dev/136) rather than
-    `/documents/download`, so it can never collide with `/documents/{document_id}`.
-    """
-
-    return StreamingResponse(
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=search-results.csv"},
-        content=await fetch_csv(
-            engine=engine,
-            columns=columns,
-            query=query,
-            order_by=order_by,
-            filters=filters,
-            max_results=max_results,
-            base_url=base_url,
-        ),
-    )
 
 
 @router.get(

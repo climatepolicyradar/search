@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.types import Lifespan
 
-from api.download import BaseUrlRequired
+from api.download.schemas import BaseUrlRequired
 from api.errors import vespa_error_status
 from api.health import router as health_router
 from api.mcp.server import build_server

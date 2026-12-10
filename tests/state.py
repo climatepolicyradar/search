@@ -5,6 +5,7 @@ import httpx2
 from pydantic import AnyHttpUrl
 
 from api.documents.service import DocumentService
+from api.download.service import DownloadService
 from api.labels.service import LabelService
 from api.passages.service import PassageService
 from api.search.service import SearchService
@@ -62,6 +63,12 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         taxonomy=taxonomy,
     )
 
+    download_service = DownloadService(
+        search=document_search,
+        documents=document_metadata,
+        taxonomy=taxonomy,
+    )
+
     passage_storage = StubPassageStorage()
     passage_service = PassageService(
         storage=passage_storage,
@@ -78,6 +85,7 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         document_service=document_service,
         document_search=document_search,
         search_service=search_service,
+        download_service=download_service,
         passage_storage=passage_storage,
         passage_service=passage_service,
     )

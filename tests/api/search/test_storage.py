@@ -114,3 +114,13 @@ async def test_a_sort_switches_to_the_unranked_profile(
 ) -> None:
     body = await _request(storage, handler, None, [OrderBy(field="attributes.published_date", direction="desc")])
     assert [body["ranking.profile"], body["ranking.sorting"]] == ["unranked", "-missing(published_date,last)"]
+
+
+async def test_ids_asks_for_the_ids_summary_with_the_search_query(
+    storage: VespaDocumentSearchStorage,
+    handler: MockHandler,
+) -> None:
+    handler.add_response({"root": {"children": [{"fields": {"id": "a"}}, {"fields": {"id": "b"}}]}})
+    ids = await storage.ids(query="flood", filters=None, order_by=[], limit=500, msm=0.7)
+    request = handler.last_json()
+    assert [ids, request["presentation.summary"], request["hits"], request["input.query(msm)"], request["ranking.profile"]] == [["a", "b"], "ids", 500, 0.7, "bm25-title-geo"]

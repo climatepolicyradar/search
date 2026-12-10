@@ -20,6 +20,14 @@ class DocumentMetadataStorage(Protocol):
         """Fetch every displayable document in the trees under the given roots."""
         ...
 
+    async def documents(self, ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch the displayable documents with the given ids."""
+        ...
+
+    async def parents(self, child_ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch every displayable document that has one of the given ids as a child."""
+        ...
+
 
 class VespaDocumentMetadataStorage:
     def __init__(self, settings: Settings, httpx: httpx2.AsyncClient) -> None:
@@ -88,5 +96,39 @@ class VespaDocumentMetadataStorage:
                 "root_ids": root_ids,
                 "timeout": "5s",
                 "hits": 500,
+            },
+        )
+
+    async def documents(self, ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch the displayable documents with the given ids."""
+        return await self._query(
+            request_context="document_metadata.documents",
+            request_body={
+                "yql": (
+                    "select * from document_metadata "
+                    'where id in (@ids) and !(type contains "document" and status contains "created")'
+                ),
+                "presentation.summary": "search",
+                "ranking.profile": "unranked",
+                "hits": len(ids),
+                "timeout": "5s",
+                "ids": ids,
+            },
+        )
+
+    async def parents(self, child_ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch every displayable document that has one of the given ids as a child."""
+        return await self._query(
+            request_context="document_metadata.parents",
+            request_body={
+                "yql": (
+                    "select * from document_metadata "
+                    'where child_ids in (@child_ids) and !(type contains "document" and status contains "created")'
+                ),
+                "presentation.summary": "search",
+                "ranking.profile": "unranked",
+                "child_ids": child_ids,
+                "timeout": "5s",
+                "hits": 5000,
             },
         )

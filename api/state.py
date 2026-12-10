@@ -12,6 +12,7 @@ from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 
 from api.documents.service import DocumentService
 from api.documents.storage import DocumentMetadataStorage, VespaDocumentMetadataStorage
+from api.download.service import DownloadService
 from api.labels.service import LabelService
 from api.labels.storage import LabelStorage, VespaLabelStorage
 from api.passages.service import PassageService
@@ -37,6 +38,7 @@ class State:
     document_service: DocumentService
     document_search: DocumentSearchStorage
     search_service: SearchService
+    download_service: DownloadService
     passage_storage: PassageStorage
     passage_service: PassageService
 
@@ -95,6 +97,12 @@ class State:
                 taxonomy=taxonomy,
             )
 
+            download_service = DownloadService(
+                search=document_search,
+                documents=document_metadata,
+                taxonomy=taxonomy,
+            )
+
             passage_storage = VespaPassageStorage(
                 settings=settings,
                 httpx=client,
@@ -115,6 +123,7 @@ class State:
                 document_service=document_service,
                 document_search=document_search,
                 search_service=search_service,
+                download_service=download_service,
                 passage_storage=passage_storage,
                 passage_service=passage_service,
             )
