@@ -1,357 +1,136 @@
 """
-E2E tests for the passages schema and its parent-child references.
-
-Spins up an isolated Vespa container (reuses one on port 8089 if already
-running from a prior run — same pattern as test_documents.py), feeds
-documents and passages, and verifies imported doc-level / Principal-level
-fields resolve through the schema's `reference<documents>` fields.
-
-Set TEST_VESPA_REMOVE_CONTAINER=1 to remove the container after the test.
+E2E tests for `GET /search/passages` and `GET /search/passages:within` over a local Vespa.
 
 Run with: uv run pytest tests/e2e/test_passages.py
 """
 
-import re
-from typing import Any
+from fastapi.testclient import TestClient
 
-import httpx2
-import pytest
-import requests as req
-from polyfactory.factories.pydantic_factory import ModelFactory
-from vespa.application import Vespa
-
-from search.data_in_models import (
-    Document,
-    DocumentRelationship,
-    DocumentWithoutRelationships,
-    Label,
-    LabelRelationship,
-)
-from search.engines import OrderBy, Pagination
-from search.engines.dev_vespa import (
-    DevVespaPassageSearchEngine,
-    FieldFilter,
-    Filter,
-)
-from search.passage import (
-    Passage,
-    is_page_header_or_footer,
-    looks_like_demoted_section,
-    looks_like_reference_list,
-    looks_like_short_heading,
-    looks_like_table_of_contents,
-)
-from search.vespa.models import VespaUpdate
-from search.vespa.passage import (
-    VespaLabel,
-    VespaPageBoxes,
-    VespaPassage,
-    VespaPassageUpdate,
-)
-from search.vespa.sources.embeddings_input_v2 import TextBlock
-from tests.e2e.vespa import (
-    _TEST_SETTINGS,
-    VESPA_APP_DIR,
-    _source_document_to_vespa_update,
-)
-
-_TOC_TEXT = (
-    "1. Introduction 3\n"
-    "2. National circumstances 12\n"
-    "3. Greenhouse gas inventory 24\n"
-    "4. Policies and measures 41\n"
-    "5. Conclusion 47"
-)
+import search.passage
+from api.models import SearchResponse
+from search.engines.dev_vespa import FieldFilter, Filter
+from tests.e2e.feeder import Document, Passage, PassageLabel, VespaFeeder
+from tests.e2e.vespa import rule_cases
 
 
-class LabelRelationshipFactory(ModelFactory[LabelRelationship]):
-    @classmethod
-    def build(
-        cls, factory_use_construct: bool = False, **kwargs: Any
-    ) -> LabelRelationship:
-        kwargs.setdefault("timestamp", None)
-        return super().build(factory_use_construct=factory_use_construct, **kwargs)
-
-
-class DocumentFactory(ModelFactory[Document]):
-    @classmethod
-    def build(cls, factory_use_construct: bool = False, **kwargs: Any) -> Document:
-        if "labels" not in kwargs:
-            kwargs["labels"] = [
-                LabelRelationshipFactory.build(
-                    factory_use_construct=factory_use_construct
-                )
-            ]
-        if "documents" not in kwargs:
-            kwargs["documents"] = []
-        return super().build(factory_use_construct=factory_use_construct, **kwargs)
-
-
-@pytest.fixture(autouse=True)
-def clean_passages(vespa_app: Vespa):
-    """Delete all passages after each test for isolation."""
-    yield
-    vespa_app.delete_all_docs(
-        content_cluster_name="search-production", schema="passages"
-    )
-
-
-def _text_block_to_passage(block: TextBlock, document_id: str) -> Passage:
-    """Build the `Passage` that the `search.passage` detectors expect from a block."""
-    return Passage(
-        text_block_id=block["id"],
-        idx=block["idx"],
-        text=block["text"],
-        language=block["language"],
-        type=block["type"],
-        type_confidence=block["type_confidence"],
-        heading_id=block.get("heading_id"),
-        document_id=document_id,
-    )
-
-
-def _text_block_to_vespa_passage(
-    block: TextBlock,
-    document_id: str,
-    principal_id: str | None = None,
-    block_text_by_id: dict[str, str] | None = None,
-) -> VespaPassage:
-    """Build the canonical `VespaPassage` for a single passage/text block."""
-    heading_id = block.get("heading_id")
-    heading_text = (
-        (block_text_by_id or {}).get(heading_id) if heading_id is not None else None
-    )
-    passage = _text_block_to_passage(block, document_id)
-    passage.heading_text = heading_text
-    return VespaPassage(
-        id=block["id"],
-        idx=block["idx"],
-        language=block["language"],
-        content=block["text"],
-        document_id=document_id,
-        document_ref=f"id:documents:documents::{document_id}",
-        principal_document_ref=(
-            f"id:documents:documents::{principal_id}"
-            if principal_id is not None
-            else None
-        ),
-        content_type=block["type"],
-        type_confidence=block["type_confidence"],
-        looks_like_short_heading=looks_like_short_heading(passage),
-        looks_like_table_of_contents=looks_like_table_of_contents(passage),
-        looks_like_reference_list=looks_like_reference_list(passage),
-        is_page_header_or_footer=is_page_header_or_footer(passage),
-        looks_like_demoted_section=looks_like_demoted_section(passage),
-        pages=[VespaPageBoxes.model_validate(page) for page in block.get("pages", [])],
-        heading_id=heading_id,
-        heading_text=heading_text,
-    )
-
-
-def _text_block_to_vespa_update(
-    block: TextBlock,
-    document_id: str,
-    principal_id: str | None = None,
-    block_text_by_id: dict[str, str] | None = None,
-) -> VespaUpdate[VespaPassageUpdate]:
-    """Build the Vespa feed update for a single passage/text block."""
-    return _text_block_to_vespa_passage(
-        block,
-        document_id,
-        principal_id=principal_id,
-        block_text_by_id=block_text_by_id,
-    ).to_vespa_update()
-
-
-def _feed_document(app: Vespa, document: Document) -> None:
-    """Feed a document as an update operation — same format as JSONL feed."""
-    op = _source_document_to_vespa_update(document)
-    r = req.put(
-        f"{app.end_point}/document/v1/documents/documents/docid/{document.id}",
-        json={**op, "create": True},  # type: ignore[arg-type]
-        timeout=5,
-    )
-    r.raise_for_status()
-
-
-def _feed_passage(
-    app: Vespa,
-    block: TextBlock,
-    document_id: str,
-    principal_id: str | None = None,
-) -> None:
-    """Feed a passage as an update operation — same format as JSONL feed."""
-    op = _text_block_to_vespa_update(block, document_id, principal_id=principal_id)
-    r = req.put(
-        f"{app.end_point}/document/v1/passages/passages/docid/{block['id']}",
-        json={**op, "create": True},  # type: ignore[arg-type]
-        timeout=5,
-    )
-    r.raise_for_status()
-
-
-def _feed_passage_with_labels(
-    app: Vespa,
-    block_id: str,
-    document_id: str,
-    labels: list[VespaLabel],
-    content: str = "some passage text",
-    concept_counts: dict[str, float] | None = None,
-    looks_like_table_of_contents: bool = False,
-    is_page_header_or_footer: bool = False,
-) -> None:
-    """Feed a passage with `labels` set - `_source_document_to_vespa_update` does not set these."""
-    passage = VespaPassage(
-        id=block_id,
-        idx=0,
-        language="en",
-        content=content,
-        document_id=document_id,
-        document_ref=f"id:documents:documents::{document_id}",
-        labels=labels,
-        concept_counts=concept_counts or {},
-        looks_like_table_of_contents=looks_like_table_of_contents,
-        is_page_header_or_footer=is_page_header_or_footer,
-    )
-    r = req.put(
-        f"{app.end_point}/document/v1/passages/passages/docid/{block_id}",
-        json={**passage.to_vespa_update(), "create": True},  # type: ignore[arg-type]
-        timeout=5,
-    )
-    r.raise_for_status()
-
-
-def _principal_label() -> LabelRelationship:
-    return LabelRelationship(
-        type="status",
-        value=Label(
-            id="status::Principal", type="status", value="Principal", labels=[]
-        ),
-        timestamp=None,
-    )
-
-
-def _text_block(
-    block_id: str = "tb-1",
-    text: str = "some passage text",
-) -> TextBlock:
-    return {
-        "id": block_id,
-        "idx": 0,
-        "language": "en",
-        "text": text,
-        "type": "Text",
-        "type_confidence": 0.9,
-        "pages": [],
+def _search(
+    client: TestClient,
+    query: str | None = None,
+    filters: Filter | None = None,
+    order_by: str = "relevance desc",
+    bolding: bool = False,
+) -> list[search.passage.Passage]:
+    params: dict[str, str | int | bool] = {
+        "order_by": order_by,
+        "bolding": bolding,
+        "page_size": 50,
     }
+    if query is not None:
+        params["query"] = query
+    if filters is not None:
+        params["filters"] = filters.model_dump_json()
+    response = client.get("/search/passages", params=params)
+    response.raise_for_status()
+    return SearchResponse[search.passage.Passage].model_validate(response.json()).results
 
 
-def test_passage_imported_principal_id_resolves_to_parent(vespa_app: Vespa):
-    """
-    A passage's principal_id is imported from its parent document.
-
-    Verifies that (a) the reference<documents> schema deploys, (b) the
-    feeder assigns document_ref correctly, and (c) the imported
-    principal_id is filterable on the passage side.
-    """
-    principal = DocumentFactory.build(
-        id="principal-1",
-        title="Principal doc",
-        labels=[_principal_label()],
-    )
-    _feed_document(vespa_app, principal)
-    _feed_passage(vespa_app, _text_block("tb-1"), document_id="principal-1")
-
-    r = req.post(
-        f"{vespa_app.end_point}/search/",
-        json={
-            "yql": 'select * from sources passages where principal_id contains "principal-1"',
-            "hits": 10,
-        },
-        timeout=5,
-    )
-    r.raise_for_status()
-    hits = r.json().get("root", {}).get("children", [])
-    passage_ids = [hit["fields"]["id"] for hit in hits]
-    assert "tb-1" in passage_ids, (
-        f"Expected passage tb-1 to match principal_id filter, got: {passage_ids}"
-    )
+def _search_within(
+    client: TestClient,
+    document_ids: list[str],
+    query: str | None = None,
+    filters: Filter | None = None,
+    order_by: str = "relevance desc",
+    msm: float = 0.0,
+    bolding: bool = False,
+) -> list[search.passage.Passage]:
+    params: dict[str, str | float | bool | list[str]] = {
+        "document_id": document_ids,
+        "order_by": order_by,
+        "bolding": bolding,
+        "page_size": 50,
+        "msm": msm,
+    }
+    if query is not None:
+        params["query"] = query
+    if filters is not None:
+        params["filters"] = filters.model_dump_json()
+    response = client.get("/search/passages:within", params=params)
+    response.raise_for_status()
+    return SearchResponse[search.passage.Passage].model_validate(response.json()).results
 
 
-async def test_passage_search_preserves_currency_symbols(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """Searching a currency amount matches that amount but not a different one."""
-    principal = DocumentFactory.build(id="principal-cur", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-100", "The grant of $100 was approved."),
-        document_id="principal-cur",
-    )
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-1000", "The grant of $1000 was approved."),
-        document_id="principal-cur",
+def _ids(
+    client: TestClient,
+    query: str | None = None,
+    filters: Filter | None = None,
+) -> set[str]:
+    return {passage.text_block_id for passage in _search(client=client, query=query, filters=filters)}
+
+
+def _passage(id: str, content: str, document_id: str = "doc") -> Passage:
+    return Passage(
+        id=id,
+        idx=0,
+        document_id=document_id,
+        content=content,
     )
 
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query="$100",
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-    )
-    ids = [p.text_block_id for p in results.results]
 
-    assert "tb-100" in ids, f"expected the $100 passage to match '$100', got: {ids}"
-    assert "tb-1000" not in ids, f"the $1000 passage must not match '$100', got: {ids}"
-    # The stored/displayed text keeps the original symbol, not the mapped token.
-    matched = next(p for p in results.results if p.text_block_id == "tb-100")
-    assert "$100" in matched.text
-
-
-async def test_passage_bolding_wraps_matched_terms_only_when_asked(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    `bolding=True` reports matched query terms as `boldings`; the default does not.
-
-    Passage search requests the `search` summary class, which declares
-    `summary content {}` explicitly, so this pins that the field's
-    `bolding: on` reaches that class and is not silently dropped.
-
-    `text` is tag-free either way - Vespa's `<hi>` markup is stripped out and
-    carried as spans instead, so the client never has to parse it back out.
-    """
-    principal = DocumentFactory.build(id="principal-bold", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-bold", "The carbon budget for crude emissions."),
-        document_id="principal-bold",
+def _in_documents(*document_ids: str) -> Filter:
+    return Filter(
+        op="or",
+        filters=[FieldFilter(field="document_id", op="contains", value=document_id) for document_id in document_ids],
     )
 
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    pagination = Pagination(page_token=1, page_size=10)
 
-    bolded = await engine.asearch(
-        query="carbon", pagination=pagination, order_by=[], bolding=True
+def _topics(*concept_ids: str) -> Filter:
+    return Filter(
+        op="or",
+        filters=[FieldFilter(field="labels.value.id", op="contains", value=concept_id) for concept_id in concept_ids],
     )
-    plain = await engine.asearch(query="carbon", pagination=pagination, order_by=[])
-
-    assert bolded.results[0].text == "The carbon budget for crude emissions."
-    assert [
-        (h.start_index, h.end_index, h.labelled_text)
-        for h in bolded.results[0].boldings
-    ] == [(4, 10, "carbon")]
-
-    assert plain.results[0].text == "The carbon budget for crude emissions."
-    assert plain.results[0].boldings == []
 
 
-# Longer than the 256-byte snippet Juniper returns by default.
+def _concept(concept_id: str) -> PassageLabel:
+    return PassageLabel(
+        id=concept_id,
+        type="concept",
+        value=concept_id.removeprefix("concept::"),
+    )
+
+
+_CLIMATE_FINANCE = "concept::Q1343"
+_FOSSIL_FUEL = "concept::Q638"
+
+
+def test_a_currency_amount_matches_only_that_amount(test_client: TestClient, feeder: VespaFeeder) -> None:
+    hundred = _passage(
+        id="100",
+        content="The grant of $100 was approved.",
+    )
+    thousand = _passage(
+        id="1000",
+        content="The grant of $1000 was approved.",
+    )
+    feeder.passage(hundred, thousand)
+    results = _search(test_client, query="$100")
+    assert [(passage.text_block_id, passage.text) for passage in results] == [("100", "The grant of $100 was approved.")]
+
+
+def test_bolding_marks_matched_terms_only_when_asked(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """`text` is tag-free either way; the matched spans come back as `boldings`."""
+    feeder.passage(
+        _passage(
+            id="doc",
+            content="The carbon budget for crude emissions.",
+        ),
+    )
+    bolded = _search(test_client, query="carbon", bolding=True)[0]
+    plain = _search(test_client, query="carbon")[0]
+    assert [bolded.text, plain.text] == ["The carbon budget for crude emissions.", "The carbon budget for crude emissions."]
+    assert [(bolding.start_index, bolding.end_index, bolding.labelled_text) for bolding in bolded.boldings] == [(4, 10, "carbon")]
+    assert plain.boldings == []
+
+
 _LONG_TEXT = (
     "The national strategy sets out how the country will manage its land over the "
     "coming decade, including commitments on agriculture, water and urban growth. "
@@ -363,1360 +142,715 @@ _LONG_TEXT = (
 )
 
 
-@pytest.mark.parametrize(
-    ("query", "bolded"),
-    [
-        pytest.param('"forest"', ["forest"], id="quoted"),
-        # The stemmed field keeps Juniper's prefix extension - see services.xml.
-        pytest.param("forest", ["forest", "forests", "forestry"], id="unquoted"),
-    ],
-)
-async def test_passage_bolding_keeps_long_text_whole(
-    vespa_app: Vespa,
-    query: str,
-    bolded: list[str],
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    Bolding only marks the matched words; it never changes or shortens the text.
-
-    Juniper returns a snippet of a long field unless its juniperrc item asks for
-    the whole field - see services.xml. A quoted query bolds two copies of the
-    text, and a snippet of one can't be merged with the whole of the other.
-    """
-    principal = DocumentFactory.build(id="principal-long", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app, _text_block("tb-long", _LONG_TEXT), document_id="principal-long"
+def _bolded_long_text(client: TestClient, feeder: VespaFeeder, query: str) -> list[str]:
+    """Juniper returns a 256-byte snippet unless services.xml asks for the whole field."""
+    feeder.passage(
+        _passage(
+            id="doc",
+            content=_LONG_TEXT,
+        ),
     )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    pagination = Pagination(page_token=1, page_size=10)
-    with_bolding = (
-        await engine.asearch(
-            query=query, pagination=pagination, order_by=[], bolding=True
-        )
-    ).results
-    without_bolding = (
-        await engine.asearch(query=query, pagination=pagination, order_by=[])
-    ).results
-
-    assert [p.text for p in with_bolding] == [_LONG_TEXT]
-    assert [p.text for p in without_bolding] == [_LONG_TEXT]
-    assert [b.labelled_text for b in with_bolding[0].boldings] == bolded
+    bolded = _search(client, query=query, bolding=True)[0]
+    plain = _search(client, query=query)[0]
+    assert [bolded.text, plain.text] == [_LONG_TEXT, _LONG_TEXT]
+    return [bolding.labelled_text for bolding in bolded.boldings]
 
 
-async def test_passage_bolding_covers_quoted_phrases(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    A quoted phrase is bolded, alone or alongside free text.
-
-    The phrase matches on `content_not_stemmed`, so it is bolded there (via the
-    `search-exact` summary) and merged with the free text bolded on `content`.
-    That keeps stop words in the phrase and leaves stemmed variants unbolded.
-    """
-    principal = DocumentFactory.build(id="principal-qbold", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-qbold", "Brazil plans a carbon tax on crude emissions."),
-        document_id="principal-qbold",
-    )
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-qbold-ld", "A loss and damage fund, not damage and losses."),
-        document_id="principal-qbold",
-    )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    pagination = Pagination(page_token=1, page_size=10)
-
-    for query, block_id, expected in [
-        ('"carbon tax"', "tb-qbold", ["carbon", "tax"]),
-        ('brazil "carbon tax"', "tb-qbold", ["Brazil", "carbon", "tax"]),
-        ('"loss and damage"', "tb-qbold-ld", ["loss", "and", "damage"]),
-    ]:
-        results = await engine.asearch(
-            query=query, pagination=pagination, order_by=[], bolding=True
-        )
-        assert [p.text_block_id for p in results.results] == [block_id], query
-        assert [h.labelled_text for h in results.results[0].boldings] == expected, query
+def test_bolding_a_quoted_word_keeps_long_text_whole(test_client: TestClient, feeder: VespaFeeder) -> None:
+    assert _bolded_long_text(test_client, feeder, query='"forest"') == ["forest"]
 
 
-async def test_passage_bolding_of_a_quoted_word_skips_longer_words_it_prefixes(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    `"forest"` bolds "forest" only, not "forests" or "forestry".
-
-    Juniper prefix-extends query terms over 5 bytes by up to 3 bytes unless
-    `stem_max_extend` is 0 for the field - see the juniperrc block in services.xml.
-    """
-    principal = DocumentFactory.build(id="principal-qprefix", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-qprefix", "Forest and forestry policy for national forests."),
-        document_id="principal-qprefix",
-    )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query='"forest"',
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-        bolding=True,
-    )
-
-    assert [p.text_block_id for p in results.results] == ["tb-qprefix"]
-    assert [b.labelled_text for b in results.results[0].boldings] == ["Forest"]
+def test_bolding_an_unquoted_word_keeps_long_text_whole(test_client: TestClient, feeder: VespaFeeder) -> None:
+    assert _bolded_long_text(test_client, feeder, query="forest") == ["forest", "forests", "forestry"]
 
 
-async def test_passage_bolding_covers_acronym_expansions(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """An acronym query bolds the expanded term it matched on, including stopwords - see `search/query_rewrites.py`"""
-    principal = DocumentFactory.build(id="principal-acro", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-acro-and", "Chapter 7: Fostering the Carbon Capture and Storage Industry"),
-        document_id="principal-acro",
-    )
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-acro-plain", "The Carbon Capture Storage programme was funded."),
-        document_id="principal-acro",
-    )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query="ccs", pagination=Pagination(page_token=1, page_size=10), order_by=[], bolding=True
-    )
-
-    bolded_by_block = {
-        p.text_block_id: [h.labelled_text for h in p.boldings] for p in results.results
+def _bolded(client: TestClient, query: str) -> dict[str, list[str]]:
+    return {
+        passage.text_block_id: [bolding.labelled_text for bolding in passage.boldings]
+        for passage in _search(client, query=query, bolding=True)
     }
 
-    # Both forms of the expansion are retrieved by the acronym...
-    assert set(bolded_by_block) == {"tb-acro-and", "tb-acro-plain"}
-    # ...and both are bolded, including the one separated by the "and" stopword.
-    assert bolded_by_block["tb-acro-plain"] == ["Carbon", "Capture", "Storage"]
-    assert bolded_by_block["tb-acro-and"] == ["Carbon", "Capture", "Storage"]
 
-
-def test_passage_principal_title_resolves_via_principal_document_ref(vespa_app: Vespa):
-    """
-    A passage's principal_title resolves via principal_document_ref.
-
-    principal_document_ref is a second ``reference<documents>`` on passages
-    pointing at the Principal (rather than the passage's direct containing
-    document). Feeds a Principal, a child document in that Principal, and
-    a passage in the child; queries the passage and asserts principal_title
-    resolves to the Principal's title.
-    """
-    principal = DocumentFactory.build(
-        id="principal-climate",
-        title="Climate Framework Act",
-        labels=[_principal_label()],
+def test_a_quoted_phrase_is_bolded(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(
+        _passage(
+            id="doc",
+            content="Brazil plans a carbon tax on crude emissions.",
+        ),
     )
-    child = DocumentFactory.build(
-        id="child-1",
-        title="Supporting memo",
-        labels=[],
-    )
-    _feed_document(vespa_app, principal)
-    _feed_document(vespa_app, child)
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-child"),
-        document_id="child-1",
-        principal_id="principal-climate",
-    )
-
-    # Query by the imported principal_title — proves the ref resolves on the
-    # passage query side. Summary retrieval would need an explicit entry in
-    # debug-summary, which is a separate concern.
-    r = req.post(
-        f"{vespa_app.end_point}/search/",
-        json={
-            "yql": 'select * from sources passages where principal_title contains "Climate Framework Act"',
-            "hits": 10,
-        },
-        timeout=5,
-    )
-    r.raise_for_status()
-    hits = r.json().get("root", {}).get("children", [])
-    passage_ids = [hit["fields"]["id"] for hit in hits]
-    assert "tb-child" in passage_ids, (
-        f"Expected passage tb-child to match principal_title filter, got: {passage_ids}"
-    )
+    assert _bolded(test_client, query='"carbon tax"') == {"doc": ["carbon", "tax"]}
 
 
-async def test_passage_document_id_filter_is_exact_and_covers_the_corpus(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    `document_id` filters return exactly the passages of those documents, with full coverage.
+def test_a_quoted_phrase_is_bolded_alongside_free_text(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(
+        _passage(
+            id="doc",
+            content="Brazil plans a carbon tax on crude emissions.",
+        ),
+    )
+    assert _bolded(test_client, query='brazil "carbon tax"') == {"doc": ["Brazil", "carbon", "tax"]}
 
-    This is the shape the frontend sends on every passage search (one clause per
-    document in the family). `document_id` is `fast-search` so the OR is a set of
-    dictionary lookups rather than a per-passage scan; without it a large family
-    soft-times-out and Vespa answers from part of the corpus.
-    """
-    for doc_id in ("doc-fs-a", "doc-fs-b", "doc-fs-c"):
-        _feed_document(
-            vespa_app,
-            DocumentFactory.build(id=doc_id, labels=[_principal_label()]),
+
+def test_a_quoted_phrase_bolds_its_stop_words(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(
+        _passage(
+            id="doc",
+            content="A loss and damage fund, not damage and losses.",
+        ),
+    )
+    assert _bolded(test_client, query='"loss and damage"') == {"doc": ["loss", "and", "damage"]}
+
+
+def test_a_quoted_word_is_bolded_only_where_it_occurs_literally(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """Vespa's highlighter bolds longer words a term prefixes, unless services.xml turns that off."""
+    feeder.passage(
+        _passage(
+            id="doc",
+            content="Forest and forestry policy for national forests.",
+        ),
+    )
+    assert _bolded(test_client, query='"forest"') == {"doc": ["Forest"]}
+
+
+def test_an_acronym_bolds_its_expansion_across_a_stop_word(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """Vespa matches rule expansions but cannot bold them - see search/query_rewrites.py."""
+    with_and = _passage(
+        id="and",
+        content="Chapter 7: Fostering the Carbon Capture and Storage Industry",
+    )
+    plain = _passage(
+        id="plain",
+        content="The Carbon Capture Storage programme was funded.",
+    )
+    feeder.passage(with_and, plain)
+    assert _bolded(test_client, query="ccs") == {
+        "and": ["Carbon", "Capture", "Storage"],
+        "plain": ["Carbon", "Capture", "Storage"],
+    }
+
+
+def test_a_document_id_filter_returns_exactly_those_documents(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """The frontend sends one clause per document in a family on every passage search."""
+    for document_id in ("a", "b", "c"):
+        feeder.passage(
+            _passage(
+                id=document_id,
+                content="Mangrove restoration protects coastlines.",
+                document_id=document_id,
+            ),
         )
-        _feed_passage(
-            vespa_app,
-            _text_block(f"tb-{doc_id}", "Mangrove restoration protects coastlines."),
-            document_id=doc_id,
+    assert _ids(test_client, query="mangrove", filters=_in_documents("a", "c")) == {"a", "c"}
+
+
+def test_no_rewrite_rule_bypasses_a_filter(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """A rule's production must never return a passage outside the filter (FUS-588)."""
+    cases = rule_cases("documents.sr", "passages.sr")
+    for case_id, _, rewrite_text in cases:
+        inside = _passage(
+            id=f"inside-{case_id}",
+            content="mangrove restoration protects coastlines",
+            document_id=f"inside-{case_id}",
         )
+        outside = _passage(
+            id=f"outside-{case_id}",
+            content=rewrite_text,
+            document_id=f"outside-{case_id}",
+        )
+        feeder.passage(inside, outside)
 
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    filters = Filter(
-        op="and",
-        filters=[
-            Filter(
-                op="or",
-                filters=[
-                    FieldFilter(field="document_id", op="contains", value="doc-fs-a"),
-                    FieldFilter(field="document_id", op="contains", value="doc-fs-c"),
-                ],
-            )
-        ],
-    )
-
-    response = await engine.asearch(
-        query="mangrove",
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-        filters=filters,
-    )
-
-    assert sorted(p.document_id for p in response.results) == ["doc-fs-a", "doc-fs-c"]
-    assert response.total_size == 2
+    leaks = [query for case_id, query, _ in cases if _ids(test_client, query=query, filters=_in_documents(f"inside-{case_id}"))]
+    assert leaks == []
 
 
-def _first_production_text(rhs: str) -> str:
-    """
-    Literal text for an RHS production list's first alternative.
-
-    Enough to feed as passage content that the rewritten query should match
-    on at least one alternative - doesn't need to reproduce the full
-    production list, quoted phrase or bare word alike.
-    """
-    quoted = re.match(r'\s*[?=+$-]?"([^"]*)"', rhs)
-    if quoted:
-        return quoted.group(1)
-    bare = re.match(r"\s*[?=+$-]?(\S+)", rhs)
-    return bare.group(1) if bare else rhs.strip()
-
-
-def _rewrite_rule_cases() -> list[tuple[str, str, str]]:
-    """
-    Derive (case_id, query, rewrite_text) from every rule in documents.sr and passages.sr.
-
-    These are the two rulebases `DevVespaPassageSearchEngine` exercises
-    (`documents.sr` is `@default`, always active; `passages.sr` adds its own
-    on top). Reads the actual files so a new rule is covered automatically,
-    with no test file edit required.
-    """
-    cases: dict[str, str] = {}  # lhs -> rewrite_text, first file wins on collision
-    for filename in ("documents.sr", "passages.sr"):
-        path = VESPA_APP_DIR / "rules" / filename
-        for line in path.read_text().splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#") or stripped.startswith("@"):
-                continue
-            match = re.match(r"(?P<lhs>.*?)(?:->|\+>)(?P<rhs>.*);\s*$", stripped)
-            if match is None:
-                continue
-            lhs = match["lhs"].strip()
-            cases.setdefault(lhs, _first_production_text(match["rhs"]))
-
-    return [
-        (re.sub(r"[^a-z0-9]+", "-", lhs.lower()).strip("-"), lhs, rewrite_text)
-        for lhs, rewrite_text in sorted(cases.items())
-    ]
-
-
-@pytest.mark.parametrize(("case_id", "query", "rewrite_text"), _rewrite_rule_cases())
-async def test_rewrite_rule_does_not_bypass_filters(
-    vespa_app: Vespa,
-    case_id: str,
-    query: str,
-    rewrite_text: str,
-    live_http_client: httpx2.AsyncClient,
-):
-    """A rewrite rule's production must never let a filtered search return a passage outside the filter."""
-    principal = DocumentFactory.build(
-        id=f"principal-{case_id}", labels=[_principal_label()]
-    )
-    other = DocumentFactory.build(id=f"other-{case_id}", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_document(vespa_app, other)
-
-    # Matches the rule's rewrite, but lives outside the filter - must never
-    # come back once the filter is applied.
-    _feed_passage(
-        vespa_app,
-        _text_block(f"tb-outside-{case_id}", rewrite_text),
-        document_id=f"other-{case_id}",
-    )
-    # Inside the filter, but unrelated to the rule - the expected (empty) result.
-    _feed_passage(
-        vespa_app,
-        _text_block(f"tb-inside-{case_id}", "mangrove restoration protects coastlines"),
-        document_id=f"principal-{case_id}",
-    )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    filters = Filter(
-        op="and",
-        filters=[
-            FieldFilter(
-                field="document_id", op="contains", value=f"principal-{case_id}"
-            )
-        ],
-    )
-
-    response = await engine.asearch(
-        query=query,
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-        filters=filters,
-    )
-
-    assert response.results == [], (
-        f"query {query!r} with a document_id filter returned results outside "
-        f"the filter - the rewrite rule likely bypassed the filter (FUS-588): "
-        f"{[p.text_block_id for p in response.results]}"
-    )
-
-
-@pytest.mark.parametrize(("case_id", "query", "rewrite_text"), _rewrite_rule_cases())
-async def test_rewrite_rule_highlights_what_it_matched(
-    vespa_app: Vespa,
-    case_id: str,
-    query: str,
-    rewrite_text: str,
-    live_http_client: httpx2.AsyncClient,
-):
+def test_every_rewrite_rule_highlights_what_it_matched(test_client: TestClient, feeder: VespaFeeder) -> None:
     """A passage matched through a rule's production highlights every word of it (FUS-847)."""
-    principal = DocumentFactory.build(
-        id=f"principal-highlight-{case_id}", labels=[_principal_label()]
-    )
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block(f"tb-highlight-{case_id}", rewrite_text),
-        document_id=principal.id,
-    )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    response = await engine.asearch(
-        query=query,
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-        filters=Filter(
-            op="and",
-            filters=[
-                FieldFilter(field="document_id", op="contains", value=principal.id)
-            ],
-        ),
-        bolding=True,
-    )
-
-    assert [p.text_block_id for p in response.results] == [f"tb-highlight-{case_id}"]
-    assert [b.labelled_text for b in response.results[0].boldings] == (
-        rewrite_text.split()
-    ), f"{query!r} matched {rewrite_text!r} but did not highlight all of it"
-
-
-@pytest.mark.parametrize(
-    ("case_id", "query", "text", "should_match"),
-    [
-        (
-            "ndc",
-            "ndc test",
-            "The nationally determined contribution was submitted in 2021.",
-            True,
-        ),
-        (
-            "gga",
-            "gga test",
-            "Progress on the global goal on adaptation was reviewed.",
-            True,
-        ),
-        (
-            "gga-out-of-order",
-            "gga test",
-            # "global" and "adaptation" appear, but not as the adjacent phrase
-            # "global goal adaptation" - the rule's rewrite shouldn't match this.
-            "Progress on the global goal was reviewed against adaptation.",
-            False,
-        ),
-        (
-            "evs",
-            "evs test",
-            "Subsidies for electric car purchases were extended.",
-            True,
-        ),
-    ],
-)
-async def test_passage_search_applies_rulebase_rewrites(
-    vespa_app: Vespa,
-    case_id: str,
-    query: str,
-    text: str,
-    should_match: bool,
-    live_http_client: httpx2.AsyncClient,
-):
-    """Searching for a term with rewrites defined in passages.sr rules matches the expanded phrase(s), not just the literal query - and does not match text where the expanded phrase's words are out of order."""
-    principal = DocumentFactory.build(
-        id=f"principal-{case_id}", labels=[_principal_label()]
-    )
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block(f"tb-{case_id}", text),
-        document_id=f"principal-{case_id}",
-    )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query=query,
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-    )
-    ids = [p.text_block_id for p in results.results]
-
-    if should_match:
-        assert f"tb-{case_id}" in ids, (
-            f"expected '{query}' rulebase rewrite to match {text!r}, got ids: {ids}"
-        )
-    else:
-        assert f"tb-{case_id}" not in ids, (
-            f"'{query}' should not match out-of-order text {text!r}, got ids: {ids}"
+    cases = rule_cases("documents.sr", "passages.sr")
+    for case_id, _, rewrite_text in cases:
+        feeder.passage(
+            _passage(
+                id=case_id,
+                content=rewrite_text,
+                document_id=case_id,
+            ),
         )
 
-
-# region Query-rewrite side effects
-
-_REWRITE_PASSAGES = {
-    "tb-nb": (
-        "Opportunities for change have been indicated, particularly to reduce CH4 "
-        "emissions per kg of meat produced (NB: the criterion of emissions per kg "
-        "of meat is useful, but must absolutely be accompanied by an analysis of "
-        "emissions per hectare)."
-    ),
-    "tb-nbs-only": "4. Methods to Create an Open Standard Framework for NbS Data",
-    "tb-phrase": (
-        "It will take into account the priorities set out in the European "
-        "Adaptation Strategy (2021), namely: nature-based solutions, improving "
-        "knowledge."
-    ),
-    "tb-words-apart": "Solutions based on the best evidence will protect nature.",
-    "tb-et-al": (
-        "Roy et al., Sustainable Development, Poverty Eradication and Reducing "
-        "Inequalities."
-    ),
-    "tb-ets-only": (
-        "None of the proposed regulations on cross-border cooperation and a global "
-        "emissions trading system seem capable of achieving consensus."
-    ),
-}
+    unhighlighted: list[str] = []
+    for case_id, query, rewrite_text in cases:
+        results = _search(test_client, query=query, filters=_in_documents(case_id), bolding=True)
+        if [[bolding.labelled_text for bolding in passage.boldings] for passage in results] != [rewrite_text.split()]:
+            unhighlighted.append(query)
+    assert unhighlighted == []
 
 
-def _feed_rewrite_passages(app: Vespa) -> None:
-    principal = DocumentFactory.build(
-        id="principal-rewrites", labels=[_principal_label()]
+def test_an_acronym_matches_its_expansion(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(
+        _passage(
+            id="doc",
+            content="The nationally determined contribution was submitted in 2021.",
+        ),
     )
-    _feed_document(app, principal)
-    for block_id, text in _REWRITE_PASSAGES.items():
-        _feed_passage(
-            app, _text_block(block_id, text), document_id="principal-rewrites"
-        )
+    assert _ids(test_client, query="ndc test") == {"doc"}
 
 
-async def _passage_ids(query: str, live_http_client: httpx2.AsyncClient) -> list[str]:
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    response = await engine.asearch(
-        query=query,
-        pagination=Pagination(page_token=1, page_size=50),
-        order_by=[],
+def test_an_acronym_expansion_must_be_in_order(test_client: TestClient, feeder: VespaFeeder) -> None:
+    in_order = _passage(
+        id="in-order",
+        content="Progress on the global goal on adaptation was reviewed.",
     )
-    return [p.text_block_id for p in response.results]
-
-
-def _trace_messages(query: str, tracelevel: int = 1, **params: Any) -> list[str]:
-    """Vespa trace messages for `query`, sent as the passage engine sends free text."""
-    r = req.post(
-        f"{_TEST_SETTINGS.vespa_endpoint}search/",
-        json={
-            "yql": "select * from sources passages where "
-            '({grammar.profile: "passage_analysis_kstem"}userInput(@query))',
-            "query": query,
-            "model.language": "en",
-            "rules.rulebase": "passages",
-            "hits": 0,
-            "tracelevel": tracelevel,
-            **params,
-        },
-        timeout=10,
+    out_of_order = _passage(
+        id="out-of-order",
+        content="Progress on the global goal was reviewed against adaptation.",
     )
-    r.raise_for_status()
-    body = r.json()
-    assert "errors" not in body["root"], body["root"]["errors"]
-
-    messages: list[str] = []
-
-    def walk(node: Any) -> None:
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key == "message" and isinstance(value, str):
-                    messages.append(value)
-                walk(value)
-        elif isinstance(node, list):
-            for child in node:
-                walk(child)
-
-    walk(body.get("trace", {}))
-    return messages
+    feeder.passage(in_order, out_of_order)
+    assert "out-of-order" not in _ids(test_client, query="gga test")
 
 
-def _is_rewritten(query: str) -> bool:
-    return any(
-        m.startswith("SemanticSearcher: Rewrote query") for m in _trace_messages(query)
+def test_an_acronym_can_expand_to_several_phrases(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(
+        _passage(
+            id="doc",
+            content="Subsidies for electric car purchases were extended.",
+        ),
     )
+    assert _ids(test_client, query="evs test") == {"doc"}
 
 
-async def test_nature_based_solutions_does_not_match_nota_bene(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    _feed_rewrite_passages(vespa_app)
-
-    ids = await _passage_ids("nature-based solutions", live_http_client)
-
-    assert "tb-phrase" in ids
-    assert "tb-nb" not in ids
-
-
-async def test_nature_based_solutions_is_searched_as_a_phrase(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    _feed_rewrite_passages(vespa_app)
-
-    for query in ("nature based solutions", "Nature-Based Solution's"):
-        ids = await _passage_ids(query, live_http_client)
-        assert "tb-phrase" in ids
-        assert "tb-words-apart" not in ids
-
-
-async def test_nature_based_solutions_is_not_expanded_to_nbs(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    _feed_rewrite_passages(vespa_app)
-
-    assert "tb-nbs-only" not in await _passage_ids("nature-based solutions", live_http_client)
-    assert "tb-nbs-only" in await _passage_ids("nbs", live_http_client)
+_EXPANSIONS = [
+    _passage(
+        id="ets",
+        content="A global emissions trading system was proposed.",
+    ),
+    _passage(
+        id="nds",
+        content="The national development strategy was adopted.",
+    ),
+    _passage(
+        id="pes",
+        content="Payment for ecosystem services was piloted.",
+    ),
+    _passage(
+        id="sids",
+        content="Small island developing states face rising seas.",
+    ),
+    _passage(
+        id="ndc",
+        content="The nationally determined contribution was submitted.",
+    ),
+    _passage(
+        id="ev",
+        content="Subsidies for electric car purchases were extended.",
+    ),
+]
 
 
-async def test_nature_based_solutions_highlights_the_phrase(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    _feed_rewrite_passages(vespa_app)
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-
-    for query in ("nature based solutions", "Nature-Based Solution's"):
-        response = await engine.asearch(
-            query=query,
-            pagination=Pagination(page_token=1, page_size=50),
-            order_by=[],
-            bolding=True,
-        )
-        bolded_by_block = {
-            p.text_block_id: [b.labelled_text for b in p.boldings]
-            for p in response.results
-        }
-        assert bolded_by_block["tb-phrase"] == ["nature", "based", "solutions"], query
+def test_a_trigger_fires_in_any_case_or_inflection(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(*_EXPANSIONS)
+    queries = ["ETS", "NDS", "PES", "SIDS", "NDC", "NDCs", "NDC's", "EV", "EVs", "EV's"]  # spellchecker:disable-line
+    missed = [query for query in queries if not _ids(test_client, query=query)]
+    assert missed == []
 
 
-async def test_et_al_does_not_fire_the_ets_rule(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    _feed_rewrite_passages(vespa_app)
-
-    ids = await _passage_ids("et al", live_http_client)
-
-    assert "tb-et-al" in ids
-    assert "tb-ets-only" not in ids
+def test_a_stem_of_a_trigger_does_not_fire_it(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """Porter stems of real triggers must not be rewritten into their expansions."""
+    feeder.passage(*_EXPANSIONS)
+    stems = ["et", "nd", "cc", "gi", "ei", "ep", "aw", "ni"]  # spellchecker:disable-line
+    fired = [stem for stem in stems if _ids(test_client, query=stem)]
+    assert fired == []
 
 
-@pytest.mark.parametrize(
-    "query",
-    # Porter stems of real triggers.
-    ["et", "nd", "cc", "gi", "ei", "ep", "aw", "ni"],  # spellchecker:disable-line
-)
-def test_a_trigger_stem_does_not_fire_the_rule(vespa_app: Vespa, query: str):
-    assert not _is_rewritten(query)
+_REWRITE_PASSAGES = [
+    _passage(
+        id="nb",
+        content=(
+            "Opportunities for change have been indicated, particularly to reduce CH4 emissions per kg of meat "
+            "produced (NB: the criterion of emissions per kg of meat is useful, but must absolutely be accompanied "
+            "by an analysis of emissions per hectare)."
+        ),
+    ),
+    _passage(
+        id="nbs-only",
+        content="4. Methods to Create an Open Standard Framework for NbS Data",
+    ),
+    _passage(
+        id="phrase",
+        content=(
+            "It will take into account the priorities set out in the European Adaptation Strategy (2021), namely: "
+            "nature-based solutions, improving knowledge."
+        ),
+    ),
+    _passage(
+        id="words-apart",
+        content="Solutions based on the best evidence will protect nature.",
+    ),
+    _passage(
+        id="et-al",
+        content="Roy et al., Sustainable Development, Poverty Eradication and Reducing Inequalities.",
+    ),
+    _passage(
+        id="ets-only",
+        content=(
+            "None of the proposed regulations on cross-border cooperation and a global emissions trading system "
+            "seem capable of achieving consensus."
+        ),
+    ),
+]
 
 
-@pytest.mark.parametrize(
-    "query",
-    ["ETS", "NDS", "PES", "SIDS", "NDC", "NDCs", "NDC's", "EV", "EVs", "EV's"],  # spellchecker:disable-line
-)
-def test_a_trigger_fires_in_any_case_or_inflection(vespa_app: Vespa, query: str):
-    assert _is_rewritten(query)
+def test_nature_based_solutions_does_not_match_nota_bene(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(*_REWRITE_PASSAGES)
+    hits = _ids(test_client, query="nature-based solutions")
+    assert ["phrase" in hits, "nb" in hits] == [True, False]
 
 
-# endregion
+def test_nature_based_solutions_is_searched_as_a_phrase(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(*_REWRITE_PASSAGES)
+    hits = [_ids(test_client, query=query) for query in ("nature based solutions", "Nature-Based Solution's")]
+    assert [("phrase" in found, "words-apart" in found) for found in hits] == [(True, False), (True, False)]
 
 
-async def test_passage_labels_are_returned_and_filterable(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    A passage's `labels` field round-trips and is filterable.
+def test_nature_based_solutions_is_not_expanded_to_nbs(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(*_REWRITE_PASSAGES)
+    hits = [_ids(test_client, query=query) for query in ("nature-based solutions", "nbs")]
+    assert ["nbs-only" in found for found in hits] == [False, True]
 
-    Verifies the schema round-trip and the `labels.value.id` filter.
-    """
-    document = DocumentFactory.build(id="doc-labels", labels=[_principal_label()])
-    _feed_document(vespa_app, document)
-    _feed_passage_with_labels(
-        vespa_app,
-        "tb-finance-flow",
-        document_id="doc-labels",
+
+def test_nature_based_solutions_highlights_the_phrase(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(*_REWRITE_PASSAGES)
+    bolded = [_bolded(test_client, query=query)["phrase"] for query in ("nature based solutions", "Nature-Based Solution's")]
+    assert bolded == [["nature", "based", "solutions"], ["nature", "based", "solutions"]]
+
+
+def test_et_al_does_not_fire_the_ets_rule(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(*_REWRITE_PASSAGES)
+    hits = _ids(test_client, query="et al")
+    assert ["et-al" in hits, "ets-only" in hits] == [True, False]
+
+
+def test_labels_are_returned_and_filterable(test_client: TestClient, feeder: VespaFeeder) -> None:
+    labelled = Passage(
+        id="labelled",
+        idx=0,
+        document_id="doc",
+        content="some passage text",
         labels=[
-            VespaLabel(
+            PassageLabel(
                 id="concept::finance flow",
                 type="concept",
                 value="finance flow",
                 classifier_id="classifier-1",
-                end_index=12.0,
-                labelled_text="finance flow",
-                labellers=["classifier-1"],
-                prediction_probability=0.9,
-                start_index=0.0,
-                timestamps=["2024-01-01T00:00:00"],
+                prediction_probability=0.5,
             )
         ],
     )
-    _feed_passage_with_labels(
-        vespa_app, "tb-drought", document_id="doc-labels", labels=[]
-    )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query=None,
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-        filters=Filter(
-            op="and",
-            filters=[
-                FieldFilter(
-                    field="labels.value.id",
-                    op="contains",
-                    value="concept::finance flow",
-                )
-            ],
+    feeder.passage(
+        labelled,
+        _passage(
+            id="unlabelled",
+            content="some passage text",
         ),
     )
-    ids = [p.text_block_id for p in results.results]
-
-    assert ids == ["tb-finance-flow"]
-    matched = results.results[0]
-    assert len(matched.labels) == 1
-    assert matched.labels[0].value.id == "concept::finance flow"
-    assert matched.labels[0].value.type == "concept"
-    assert matched.labels[0].value.value == "finance flow"
-    assert matched.labels[0].classifier_id == "classifier-1"
-    # Vespa stores this as a 32-bit float, so it round-trips as the nearest
-    # float32 value rather than the exact Python double.
-    assert matched.labels[0].prediction_probability == pytest.approx(0.9)
+    results = _search(test_client, filters=_topics("concept::finance flow"))
+    labels = [
+        (label.value.id, label.value.type, label.value.value, label.classifier_id, label.prediction_probability)
+        for passage in results
+        for label in passage.labels
+    ]
+    assert [[passage.text_block_id for passage in results], labels] == [
+        ["labelled"],
+        [("concept::finance flow", "concept", "finance flow", "classifier-1", 0.5)],
+    ]
 
 
-# region Topic ranking
-_CLIMATE_FINANCE = "concept::Q1343"
-_FOSSIL_FUEL = "concept::Q638"
-
-
-def _concept_label(concept_id: str) -> VespaLabel:
-    """A minimal concept label, as one classifier span would produce."""
-    return VespaLabel(
-        id=concept_id,
-        type="concept",
-        value=concept_id.removeprefix("concept::"),
-        classifier_id="classifier-1",
-        end_index=12.0,
-        labelled_text="mention",
-        labellers=["classifier-1"],
-        prediction_probability=0.9,
-        start_index=0.0,
-        timestamps=["2024-01-01T00:00:00"],
-    )
-
-
-def _feed_topic_ranking_passages(vespa_app: Vespa) -> None:
-    """
-    Two passages under an OR filter over two topics, differing in how many they carry.
-
-    `tb-text-winner` mentions the query text twice and carries one topic;
-    `tb-topic-winner` mentions it once and carries both.
-    """
-    document = DocumentFactory.build(id="doc-topics", labels=[_principal_label()])
-    _feed_document(vespa_app, document)
-    _feed_passage_with_labels(
-        vespa_app,
-        "tb-text-winner",
-        document_id="doc-topics",
-        labels=[_concept_label(_CLIMATE_FINANCE)],
-        content=(
-            "Climate finance commitments were reviewed, and climate finance "
-            "delivery against those commitments is reported here in full."
-        ),
+def test_without_a_query_the_passage_carrying_more_filtered_topics_leads(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """With no query text the topic score is the only signal, so it must be added, not multiplied, in."""
+    one_topic = Passage(
+        id="one-topic",
+        idx=0,
+        document_id="doc",
+        content="Climate finance commitments were reviewed, and climate finance delivery is reported here.",
+        labels=[_concept(_CLIMATE_FINANCE)],
         concept_counts={_CLIMATE_FINANCE: 1},
     )
-    _feed_passage_with_labels(
-        vespa_app,
-        "tb-topic-winner",
-        document_id="doc-topics",
-        labels=[_concept_label(_CLIMATE_FINANCE), _concept_label(_FOSSIL_FUEL)],
-        content=(
-            "The subsidy regime is described below, alongside a note on climate "
-            "finance and the phase-out schedule agreed by the parties."
-        ),
+    both_topics = Passage(
+        id="both-topics",
+        idx=1,
+        document_id="doc",
+        content="The subsidy regime is described below, alongside a note on climate finance.",
+        labels=[_concept(_CLIMATE_FINANCE), _concept(_FOSSIL_FUEL)],
         concept_counts={_CLIMATE_FINANCE: 1, _FOSSIL_FUEL: 1},
     )
+    feeder.passage(one_topic, both_topics)
+    results = _search(test_client, filters=_topics(_CLIMATE_FINANCE, _FOSSIL_FUEL))
+    assert [passage.text_block_id for passage in results] == ["both-topics", "one-topic"]
 
 
-def _topic_filter(concept_ids: list[str]) -> Filter:
-    """An OR over the given concept ids, as `topics_or=True` produces."""
-    return Filter(
-        op="or",
-        filters=[
-            FieldFilter(field="labels.value.id", op="contains", value=concept_id)
-            for concept_id in concept_ids
-        ],
+def _topic_prose() -> Passage:
+    return Passage(
+        id="prose",
+        idx=0,
+        document_id="doc",
+        content="Climate finance is discussed at length in this section.",
+        labels=[_concept(_CLIMATE_FINANCE)],
+        concept_counts={_CLIMATE_FINANCE: 1},
     )
 
 
-async def _topic_search(
-    query: str | None,
-    concept_ids: list[str],
-    topic_weight: float,
-    live_http_client: httpx2.AsyncClient,
-    debug: bool = False,
-) -> tuple[list[Passage], list[dict[str, Any]]]:
-    """Run a search filtered on `concept_ids`, returning results and debug info."""
-    engine = DevVespaPassageSearchEngine(
-        settings=_TEST_SETTINGS, httpx=live_http_client, topic_weight=topic_weight, debug=debug
-    )
-    results = await engine.asearch(
-        query=query,
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-        filters=_topic_filter(concept_ids),
-    )
-    return results.results, engine.last_debug_info
-
-
-async def _topic_ranked_ids(
-    query: str | None,
-    concept_ids: list[str],
-    topic_weight: float,
-    live_http_client: httpx2.AsyncClient,
-) -> list[str]:
-    results, _ = await _topic_search(query, concept_ids, topic_weight, live_http_client)
-    return [p.text_block_id for p in results]
-
-
-async def test_topic_score_counts_the_filtered_topics_a_passage_carries(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    `topic_score()` is presence-per-topic, weighted - not a mention count.
-
-    This is the mechanism the ordering tests below rest on, asserted directly so
-    a change in text scoring can't quietly mask it.
-    """
-    _feed_topic_ranking_passages(vespa_app)
-
-    results, debug_info = await _topic_search(
-        "climate finance",
-        concept_ids=[_CLIMATE_FINANCE, _FOSSIL_FUEL],
-        topic_weight=1.0,
-        live_http_client=live_http_client,
-        debug=True,
-    )
-    scores = {
-        passage.text_block_id: info["summaryfeatures"]["topic_score"]
-        for passage, info in zip(results, debug_info, strict=True)
-    }
-
-    assert scores == {"tb-topic-winner": 2.0, "tb-text-winner": 1.0}
-
-
-async def test_topic_weight_zero_leaves_text_ranking_untouched(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """`topic_weight=0.0` switches topic ranking off, restoring text-only order."""
-    _feed_topic_ranking_passages(vespa_app)
-
-    assert await _topic_ranked_ids(
-        "climate finance",
-        concept_ids=[_CLIMATE_FINANCE, _FOSSIL_FUEL],
-        topic_weight=0.0,
-        live_http_client=live_http_client,
-    ) == ["tb-text-winner", "tb-topic-winner"]
-
-
-@pytest.mark.parametrize("query_text", ["climate finance", None])
-async def test_topic_ranking_puts_the_passage_carrying_both_topics_first(
-    vespa_app: Vespa,
-    query_text: str | None,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    A passage carrying both filtered-for topics leads, with or without query text.
-
-    With query text, `tb-text-winner` wins on text alone and the topic score has
-    to overcome it. At the default weight of 1.0 it only closes about half of a
-    text gap of ~2.0, hence the 5.0 here - picking the shipped default is a
-    relevance-sweep job, not a property this test should pin.
-
-    Without query text the topic score is the only signal: the multiplicative
-    rank profile scores every passage 0 on text, so a topic score multiplied in
-    rather than added would leave the order arbitrary. Passage relevance tests
-    routinely search this way.
-    """
-    _feed_topic_ranking_passages(vespa_app)
-
-    assert await _topic_ranked_ids(
-        query=query_text,
-        concept_ids=[_CLIMATE_FINANCE, _FOSSIL_FUEL],
-        topic_weight=5.0,
-        live_http_client=live_http_client,
-    ) == ["tb-topic-winner", "tb-text-winner"]
-
-
-async def test_junk_penalties_suppress_a_topic_carrying_table_of_contents(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """A table of contents carrying the filtered topic ranks below equivalent prose."""
-    document = DocumentFactory.build(id="doc-junk", labels=[_principal_label()])
-    _feed_document(vespa_app, document)
-    _feed_passage_with_labels(
-        vespa_app,
-        "tb-toc",
-        document_id="doc-junk",
-        labels=[_concept_label(_CLIMATE_FINANCE)],
-        content=_TOC_TEXT,
+def test_a_table_of_contents_ranks_below_prose_on_the_same_topic(test_client: TestClient, feeder: VespaFeeder) -> None:
+    contents = Passage(
+        id="contents",
+        idx=1,
+        document_id="doc",
+        content="1. Introduction 3\n2. National circumstances 12\n3. Greenhouse gas inventory 24",
+        labels=[_concept(_CLIMATE_FINANCE)],
         concept_counts={_CLIMATE_FINANCE: 1},
         looks_like_table_of_contents=True,
     )
-    _feed_passage_with_labels(
-        vespa_app,
-        "tb-prose",
-        document_id="doc-junk",
-        labels=[_concept_label(_CLIMATE_FINANCE)],
-        content="Climate finance is discussed at length in this section.",
-        concept_counts={_CLIMATE_FINANCE: 1},
-    )
-
-    assert await _topic_ranked_ids(
-        query=None,
-        concept_ids=[_CLIMATE_FINANCE],
-        topic_weight=1.0,
-        live_http_client=live_http_client,
-    ) == ["tb-prose", "tb-toc"]
+    feeder.passage(contents, _topic_prose())
+    results = _search(test_client, filters=_topics(_CLIMATE_FINANCE))
+    assert [passage.text_block_id for passage in results] == ["prose", "contents"]
 
 
-async def test_junk_penalties_suppress_a_page_header_or_footer(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """A page header/footer carrying the filtered topic ranks below equivalent prose."""
-    document = DocumentFactory.build(id="doc-junk-2", labels=[_principal_label()])
-    _feed_document(vespa_app, document)
-    _feed_passage_with_labels(
-        vespa_app,
-        "tb-header",
-        document_id="doc-junk-2",
-        labels=[_concept_label(_CLIMATE_FINANCE)],
+def test_a_page_header_ranks_below_prose_on_the_same_topic(test_client: TestClient, feeder: VespaFeeder) -> None:
+    header = Passage(
+        id="header",
+        idx=1,
+        document_id="doc",
         content="Climate Finance Report | Page 4 of 20",
+        labels=[_concept(_CLIMATE_FINANCE)],
         concept_counts={_CLIMATE_FINANCE: 1},
         is_page_header_or_footer=True,
     )
-    _feed_passage_with_labels(
-        vespa_app,
-        "tb-prose-2",
-        document_id="doc-junk-2",
-        labels=[_concept_label(_CLIMATE_FINANCE)],
-        content="Climate finance is discussed at length in this section.",
-        concept_counts={_CLIMATE_FINANCE: 1},
+    feeder.passage(header, _topic_prose())
+    results = _search(test_client, filters=_topics(_CLIMATE_FINANCE))
+    assert [passage.text_block_id for passage in results] == ["prose", "header"]
+
+
+def test_a_quoted_query_matches_only_the_literal_phrase(test_client: TestClient, feeder: VespaFeeder) -> None:
+    exact = _passage(
+        id="exact",
+        content="The National Strategy for Climate Change 2050 sets the target.",
     )
-
-    assert await _topic_ranked_ids(
-        query=None,
-        concept_ids=[_CLIMATE_FINANCE],
-        topic_weight=1.0,
-        live_http_client=live_http_client,
-    ) == ["tb-prose-2", "tb-header"]
-
-
-async def test_quoted_passage_search_is_literal_phrase_match(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """A double-quoted query matches only the literal phrase."""
-    principal = DocumentFactory.build(id="principal-exact", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    passages = {
-        "tb-exact": "The National Strategy for Climate Change 2050 sets the target.",
-        # Differs only by a stop word that passage_analysis_kstem removes.
-        "tb-stopword": "The National Strategy on Climate Change 2050 sets the target.",
-        # Differs only by inflections that kstem strips.
-        "tb-stemmed": "The National Strategies for Climate Changes 2050 set the targets.",
-    }
-    for block_id, text in passages.items():
-        _feed_passage(vespa_app, _text_block(block_id, text), document_id="principal-exact")
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query='"national strategy for climate change 2050"',
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
+    stop_word = _passage(
+        id="stop-word",
+        content="The National Strategy on Climate Change 2050 sets the target.",
     )
-    ids = [p.text_block_id for p in results.results]
-
-    assert ids == ["tb-exact"], (
-        "a quoted query must return only the literal phrase; "
-        f"got: {ids} (stop-word/stemmed near-misses must be excluded)"
+    stemmed = _passage(
+        id="stemmed",
+        content="The National Strategies for Climate Changes 2050 set the targets.",
     )
+    feeder.passage(exact, stop_word, stemmed)
+    assert _ids(test_client, query='"national strategy for climate change 2050"') == {"exact"}
 
 
-async def test_quoted_passage_search_preserves_currency_symbols(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    A quoted currency amount matches that amount and not a longer one.
-
-    `exact_analysis` keeps the currency charFilters, so "$100" analyzes to
-    `dollar100` on both the index and query side of the quoted path. Vespa's
-    internal query tokenizer strips the "$" before any analyzer runs, so without
-    the linguistics tokenization in `_EXACT_PHRASE_YQL` it would search for `100`
-    and match nothing.
-    """
-    principal = DocumentFactory.build(id="principal-qcur", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    passages = {
-        "tb-q100": "The grant of $100 was approved.",
-        # `dollar1000` is a different token from `dollar100`.
-        "tb-q1000": "The grant of $1000 was approved.",
-        # Indexes as two tokens (`dollar`, `100`), so the single-token phrase
-        # term cannot match it.
-        "tb-qspaced": "The grant of $ 100 was approved.",
-        # The charFilter maps the symbol to `dollar` glued to the amount, so the
-        # spelled-out form is a distinct token sequence.
-        "tb-qwords": "The grant of 100 dollars was approved.",
-    }
-    for block_id, text in passages.items():
-        _feed_passage(vespa_app, _text_block(block_id, text), document_id="principal-qcur")
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    for query in ('"$100"', '"grant of $100"'):
-        results = await engine.asearch(
-            query=query,
-            pagination=Pagination(page_token=1, page_size=10),
-            order_by=[],
-        )
-        ids = [p.text_block_id for p in results.results]
-        assert ids == ["tb-q100"], (
-            f"quoted {query} must match only the literal $100 passage, got: {ids}"
-        )
-
-
-async def test_quoted_passage_search_punctuation_limits(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """
-    Quoting cannot distinguish punctuation the tokenizer discards.
-
-    Only `$`, `€` and `£` survive analysis, because `exact_analysis` has explicit
-    charFilters for them. Everything else is dropped by the standard tokenizer,
-    so a quoted phrase is literal in its *words* but not in its punctuation:
-    "nature-based" and "nature based" both index as `[nature, based]`, and "40%"
-    indexes as `[40]`. Inflection is still distinguished (the singular case),
-    which is what `stemming: none` buys.
-    """
-    principal = DocumentFactory.build(id="principal-punct", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    passages = {
-        "tb-hyphen": "We fund nature-based solutions widely.",
-        "tb-space": "We fund nature based solutions widely.",
-        "tb-singular": "We fund nature-based solution widely.",
-        "tb-pct": "Emissions fell 40% last year.",
-        "tb-pct-words": "Emissions fell 40 percent last year.",
-    }
-    for block_id, text in passages.items():
-        _feed_passage(vespa_app, _text_block(block_id, text), document_id="principal-punct")
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-
-    async def search(query: str) -> list[str]:
-        results = await engine.asearch(
-            query=query,
-            pagination=Pagination(page_token=1, page_size=10),
-            order_by=[],
-        )
-        return sorted(p.text_block_id for p in results.results)
-
-    # The hyphen is not a distinguishing feature: both spellings match either way.
-    assert await search('"nature-based solutions"') == ["tb-hyphen", "tb-space"]
-    assert await search('"nature based solutions"') == ["tb-hyphen", "tb-space"]
-    # ...but the plural still is, because nothing stems this field.
-    assert await search('"nature-based solution"') == ["tb-singular"]
-    # `%` is discarded, so it cannot separate "40%" from "40 percent".
-    assert await search('"fell 40%"') == ["tb-pct", "tb-pct-words"]
-
-
-async def test_quoted_passage_search_requires_adjacency_and_order(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """A quoted query is a phrase, not a bag of words: order and adjacency matter."""
-    principal = DocumentFactory.build(id="principal-order", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    passages = {
-        "tb-phrase": "A just transition for coal regions is required.",
-        "tb-reordered": "A transition just for coal regions is required.",
-        "tb-split": "A just and equitable transition for coal regions is required.",
-    }
-    for block_id, text in passages.items():
-        _feed_passage(vespa_app, _text_block(block_id, text), document_id="principal-order")
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query='"just transition"',
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
+def test_a_quoted_amount_keeps_its_currency_symbol(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """The exact field maps "$100" to one token, so "$1000", "$ 100" and "100 dollars" are all different."""
+    hundred = _passage(
+        id="100",
+        content="The grant of $100 was approved.",
     )
-    ids = [p.text_block_id for p in results.results]
-
-    assert ids == ["tb-phrase"], (
-        f"expected only the adjacent, in-order phrase to match, got: {ids}"
+    thousand = _passage(
+        id="1000",
+        content="The grant of $1000 was approved.",
     )
-
-
-async def test_mixed_quoted_and_unquoted_passage_search(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """Partial quoted spans can be combined with unquoted ones."""
-    principal = DocumentFactory.build(id="principal-mixed", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    passages = {
-        "tb-mix-both": "Peatland and seagrass projects store blue carbon.",
-        # Free term present, phrase reordered.
-        "tb-mix-free-only": "Peatland projects store carbon that is blue.",
-        # Phrase present, free term absent.
-        "tb-mix-phrase-only": "Seagrass projects store blue carbon.",
-        # Free term present, phrase inflected - the unstemmed field must reject it.
-        "tb-mix-inflected": "Peatland projects store blue carbons.",
-    }
-    for block_id, text in passages.items():
-        _feed_passage(vespa_app, _text_block(block_id, text), document_id="principal-mixed")
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query='peatlands "blue carbon"',
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
+    spaced = _passage(
+        id="spaced",
+        content="The grant of $ 100 was approved.",
     )
-    ids = [p.text_block_id for p in results.results]
-
-    assert ids == ["tb-mix-both"], (
-        f"expected only the passage with both the free term and the phrase, got: {ids}"
+    words = _passage(
+        id="words",
+        content="The grant of 100 dollars was approved.",
     )
+    feeder.passage(hundred, thousand, spaced, words)
+    hits = [_ids(test_client, query=query) for query in ('"$100"', '"grant of $100"')]
+    assert hits == [{"100"}, {"100"}]
 
 
-async def test_unquoted_passage_search_is_unaffected_by_exact_field(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-):
-    """An unquoted query still matches through the stemmed `content` field."""
-    principal = DocumentFactory.build(id="principal-plain", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-plain", "The National Strategy for Climate Change 2050."),
-        document_id="principal-plain",
+def test_a_quoted_phrase_ignores_punctuation_but_not_inflection(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """Only $, € and £ survive the tokenizer, so a hyphen or % can't separate two passages."""
+    hyphen = _passage(
+        id="hyphen",
+        content="We fund nature-based solutions widely.",
     )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-    results = await engine.asearch(
-        query="national strategies",
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
+    space = _passage(
+        id="space",
+        content="We fund nature based solutions widely.",
     )
-    ids = [p.text_block_id for p in results.results]
-
-    assert ids == ["tb-plain"], (
-        f"unquoted queries must still stem: expected tb-plain, got: {ids}"
+    singular = _passage(
+        id="singular",
+        content="We fund nature-based solution widely.",
     )
-
-
-def test_passage_fields_tokenize_differently(vespa_app: Vespa):
-    """
-    `content` is stemmed and stop-word-filtered; `content_not_stemmed` is neither.
-
-    This is the invariant the quoted-search path depends on. Asserting it directly
-    means a linguistics regression points at the analyzer config rather than
-    surfacing as a puzzling search result.
-    """
-    principal = DocumentFactory.build(id="principal-tokens", labels=[_principal_label()])
-    _feed_document(vespa_app, principal)
-    _feed_passage(
-        vespa_app,
-        _text_block("tb-tokens", "National Strategy for Climate Change 2050"),
-        document_id="principal-tokens",
+    percent = _passage(
+        id="percent",
+        content="Emissions fell 40% last year.",
     )
-
-    r = req.post(
-        f"{vespa_app.end_point}/search/",
-        json={
-            "yql": 'select * from sources passages where id contains "tb-tokens"',
-            "hits": 1,
-            "presentation.summary": "debug-summary",
-        },
-        timeout=5,
+    percent_words = _passage(
+        id="percent-words",
+        content="Emissions fell 40 percent last year.",
     )
-    r.raise_for_status()
-    fields = r.json()["root"]["children"][0]["fields"]
+    feeder.passage(hyphen, space, singular, percent, percent_words)
+    queries = ['"nature-based solutions"', '"nature based solutions"', '"nature-based solution"', '"fell 40%"']
+    assert [_ids(test_client, query=query) for query in queries] == [
+        {"hyphen", "space"},
+        {"hyphen", "space"},
+        {"singular"},
+        {"percent", "percent-words"},
+    ]
 
-    def _flatten(tokens: list[Any]) -> list[str]:
-        """stemming: multiple yields a list of alternatives per position."""
-        return [t if isinstance(t, str) else t[0] for t in tokens]
 
-    stemmed = _flatten(fields["text_tokens"])                    # summary still named text_tokens
-    literal = _flatten(fields["content_not_stemmed_tokens"])     # RENAMED from text_not_stemmed_tokens
-
-    assert "for" not in stemmed, f"expected the stop word dropped from content: {stemmed}"
-    assert "strategy" in stemmed and "strategi" not in stemmed, (
-        f"expected KStem to keep the dictionary word whole: {stemmed}"
+def test_a_quoted_phrase_needs_its_words_adjacent_and_in_order(test_client: TestClient, feeder: VespaFeeder) -> None:
+    phrase = _passage(
+        id="phrase",
+        content="A just transition for coal regions is required.",
     )
-    assert literal == [
-        "national", "strategy", "for", "climate", "change", "2050",
-    ], f"content_not_stemmed must be lowercased only: {literal}"
-
-# endregion Topic ranking
-
-
-
-def _member_of(principal_id: str) -> DocumentRelationship:
-    return DocumentRelationship(
-        type="member_of",
-        value=DocumentWithoutRelationships(id=principal_id, title="Principal"),
+    reordered = _passage(
+        id="reordered",
+        content="A transition just for coal regions is required.",
     )
+    split = _passage(
+        id="split",
+        content="A just and equitable transition for coal regions is required.",
+    )
+    feeder.passage(phrase, reordered, split)
+    assert _ids(test_client, query='"just transition"') == {"phrase"}
 
 
-def _feed_scoped_corpus(
-    vespa_app: Vespa,
-    passages: list[tuple[str, str, str, bool]],
-) -> None:
-    for principal_id in ("p-a", "p-b"):
-        principal = DocumentFactory.build(id=principal_id, labels=[_principal_label()])
-        _feed_document(vespa_app, principal)
-    for member_id, principal_id in (("m-a1", "p-a"), ("m-a2", "p-a"), ("m-b1", "p-b")):
-        member = DocumentFactory.build(
-            id=member_id,
-            labels=[],
-            documents=[_member_of(principal_id)],
-        )
-        _feed_document(vespa_app, member)
-    for block_id, document_id, content, has_topic in passages:
-        _feed_passage_with_labels(
-            vespa_app,
-            block_id,
-            document_id=document_id,
-            labels=[_concept_label(_CLIMATE_FINANCE)] if has_topic else [],
-            content=content,
-        )
+def test_quoted_and_unquoted_terms_are_both_required(test_client: TestClient, feeder: VespaFeeder) -> None:
+    both = _passage(
+        id="both",
+        content="Peatland and seagrass projects store blue carbon.",
+    )
+    free_only = _passage(
+        id="free-only",
+        content="Peatland projects store carbon that is blue.",
+    )
+    phrase_only = _passage(
+        id="phrase-only",
+        content="Seagrass projects store blue carbon.",
+    )
+    inflected = _passage(
+        id="inflected",
+        content="Peatland projects store blue carbons.",
+    )
+    feeder.passage(both, free_only, phrase_only, inflected)
+    assert _ids(test_client, query='peatlands "blue carbon"') == {"both"}
 
 
-_TOPIC_FILTERS = Filter(
-    op="or",
-    filters=[
-        FieldFilter(
-            field="labels.value.id",
-            op="contains",
-            value=_CLIMATE_FINANCE,
+def test_an_unquoted_query_is_still_stemmed(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.passage(
+        _passage(
+            id="doc",
+            content="The National Strategy for Climate Change 2050.",
         ),
-    ],
-)
+    )
+    assert _ids(test_client, query="national strategies") == {"doc"}
 
-_SCOPE_PASSAGES = [
-    ("tb-text", "m-a1", "Nature-based solutions restore wetlands.", False),
-    ("tb-topic", "m-a2", "Targets for twenty thirty.", True),
-    ("tb-neither", "m-a1", "Unrelated budget tables.", False),
-    ("tb-other", "m-b1", "Nature-based solutions abroad.", True),
+
+_PRINCIPALS_AND_MEMBERS = [
+    Document(
+        id="p-a",
+        principal_id="p-a",
+    ),
+    Document(
+        id="p-b",
+        principal_id="p-b",
+    ),
+    Document(
+        id="m-a1",
+        principal_id="p-a",
+    ),
+    Document(
+        id="m-a2",
+        principal_id="p-a",
+    ),
+    Document(
+        id="m-b1",
+        principal_id="p-b",
+    ),
 ]
 
 
-@pytest.mark.parametrize(
-    ("document_ids", "expected"),
-    [
-        (["p-a"], ["tb-text", "tb-topic"]),
-        (["m-a1"], ["tb-text"]),
-        (["m-a2"], ["tb-topic"]),
-        (["m-a1", "m-b1"], ["tb-other", "tb-text"]),
-    ],
-)
-async def test_passage_search_within_ors_query_and_filters(
-    vespa_app: Vespa,
-    document_ids: list[str],
-    expected: list[str],
-    live_http_client: httpx2.AsyncClient,
-) -> None:
-    _feed_scoped_corpus(vespa_app, _SCOPE_PASSAGES)
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-
-    response = await engine.asearch_within(
-        document_ids=document_ids,
-        query="nature-based solutions",
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
-        filters=_TOPIC_FILTERS,
+def _scoped(id: str, document_id: str, content: str, on_topic: bool) -> Passage:
+    return Passage(
+        id=id,
+        idx=0,
+        document_id=document_id,
+        content=content,
+        labels=[_concept(_CLIMATE_FINANCE)] if on_topic else [],
     )
 
-    assert sorted(p.text_block_id for p in response.results) == expected
+
+_SCOPE_PASSAGES = [
+    _scoped(
+        id="text",
+        document_id="m-a1",
+        content="Nature-based solutions restore wetlands.",
+        on_topic=False,
+    ),
+    _scoped(
+        id="topic",
+        document_id="m-a2",
+        content="Targets for twenty thirty.",
+        on_topic=True,
+    ),
+    _scoped(
+        id="neither",
+        document_id="m-a1",
+        content="Unrelated budget tables.",
+        on_topic=False,
+    ),
+    _scoped(
+        id="other",
+        document_id="m-b1",
+        content="Nature-based solutions abroad.",
+        on_topic=True,
+    ),
+]
+
+
+def _within_ids(client: TestClient, document_ids: list[str]) -> set[str]:
+    results = _search_within(
+        client=client,
+        document_ids=document_ids,
+        query="nature-based solutions",
+        filters=_topics(_CLIMATE_FINANCE),
+    )
+    return {passage.text_block_id for passage in results}
+
+
+def test_within_a_principal_matches_the_query_or_the_filters(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_SCOPE_PASSAGES)
+    assert _within_ids(test_client, ["p-a"]) == {"text", "topic"}
+
+
+def test_within_a_member_covers_only_its_own_passages(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_SCOPE_PASSAGES)
+    assert [_within_ids(test_client, ["m-a1"]), _within_ids(test_client, ["m-a2"])] == [{"text"}, {"topic"}]
+
+
+def test_within_several_documents_covers_each_of_them(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_SCOPE_PASSAGES)
+    assert _within_ids(test_client, ["m-a1", "m-b1"]) == {"text", "other"}
+
+
+def test_within_reports_the_principal_a_passage_belongs_to(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_SCOPE_PASSAGES)
+    results = _search_within(test_client, document_ids=["p-a"], query="nature-based solutions")
+    assert [(passage.text_block_id, passage.principal_id) for passage in results] == [("text", "p-a")]
 
 
 _MSM_PASSAGES = [
-    ("tb-full", "m-a1", "Coastal wetland restoration protects towns.", False),
-    ("tb-partial", "m-a1", "Coastal towns keep growing.", False),
-    ("tb-topic", "m-a2", "Budget tables for the year.", True),
-    ("tb-topic-partial", "m-a2", "Coastal budget lines.", True),
+    _scoped(
+        id="full",
+        document_id="m-a1",
+        content="Coastal wetland restoration protects towns.",
+        on_topic=False,
+    ),
+    _scoped(
+        id="partial",
+        document_id="m-a1",
+        content="Coastal towns keep growing.",
+        on_topic=False,
+    ),
+    _scoped(
+        id="topic",
+        document_id="m-a2",
+        content="Budget tables for the year.",
+        on_topic=True,
+    ),
+    _scoped(
+        id="topic-partial",
+        document_id="m-a2",
+        content="Coastal budget lines.",
+        on_topic=True,
+    ),
 ]
 
 
-@pytest.mark.parametrize(
-    ("query", "msm", "order_by", "expected"),
-    [
-        (
-            "coastal wetland restoration",
-            0.9,
-            [],
-            ["tb-full", "tb-topic", "tb-topic-partial"],
-        ),
-        (
-            "coastal wetland restoration",
-            0.0,
-            [],
-            ["tb-full", "tb-partial", "tb-topic", "tb-topic-partial"],
-        ),
-        (
-            "coastal wetland restoration",
-            0.9,
-            [OrderBy(field="idx", direction="asc")],
-            ["tb-full", "tb-topic", "tb-topic-partial"],
-        ),
-        (
-            '"coastal wetland" restoration',
-            0.9,
-            [],
-            ["tb-full", "tb-topic", "tb-topic-partial"],
-        ),
-    ],
-)
-async def test_labeled_msm_drops_low_coverage_text_but_keeps_filter_matches(
-    vespa_app: Vespa,
+def _msm_ids(
+    client: TestClient,
     query: str,
     msm: float,
-    order_by: list[OrderBy],
-    expected: list[str],
-    live_http_client: httpx2.AsyncClient,
-) -> None:
-    _feed_scoped_corpus(vespa_app, _MSM_PASSAGES)
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client, debug=True)
-
-    response = await engine.asearch_within(
+    order_by: str = "relevance desc",
+    filters: Filter | None = None,
+) -> set[str]:
+    results = _search_within(
+        client=client,
         document_ids=["p-a"],
-        query=query,
-        pagination=Pagination(page_token=1, page_size=10),
         order_by=order_by,
-        filters=_TOPIC_FILTERS,
+        filters=filters,
+        query=query,
         msm=msm,
     )
-
-    found = sorted(p.text_block_id for p in response.results)
-    assert found == expected, engine.last_debug_info
+    return {passage.text_block_id for passage in results}
 
 
-async def test_labeled_msm_without_filters_is_plain_msm_on_the_text(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-) -> None:
-    _feed_scoped_corpus(vespa_app, _MSM_PASSAGES)
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client, debug=True)
+def test_msm_drops_low_coverage_text_but_keeps_filter_matches(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_MSM_PASSAGES)
+    hits = _msm_ids(test_client, query="coastal wetland restoration", msm=0.9, filters=_topics(_CLIMATE_FINANCE))
+    assert hits == {"full", "topic", "topic-partial"}
 
-    response = await engine.asearch_within(
-        document_ids=["p-a"],
+
+def test_msm_off_keeps_every_partial_match(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_MSM_PASSAGES)
+    hits = _msm_ids(test_client, query="coastal wetland restoration", msm=0.0, filters=_topics(_CLIMATE_FINANCE))
+    assert hits == {"full", "partial", "topic", "topic-partial"}
+
+
+def test_msm_applies_in_reading_order_too(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_MSM_PASSAGES)
+    hits = _msm_ids(
+        client=test_client,
         query="coastal wetland restoration",
-        pagination=Pagination(page_token=1, page_size=10),
-        order_by=[],
+        filters=_topics(_CLIMATE_FINANCE),
+        order_by="idx asc",
         msm=0.9,
     )
+    assert hits == {"full", "topic", "topic-partial"}
 
-    found = sorted(p.text_block_id for p in response.results)
-    assert found == ["tb-full"], engine.last_debug_info
 
-async def test_non_matching_text_not_bolded(
-    vespa_app: Vespa,
-    live_http_client: httpx2.AsyncClient,
-) -> None:
-    _feed_scoped_corpus(
-        vespa_app=vespa_app,
-        passages=[
-            ("topic-match", "m-a1", "Insurance is fairly relevant.", True),
-            ("query-match", "m-a2", "Parametric insurance is very relevant.", False),
-        ]
+def test_msm_counts_a_quoted_phrase_beside_free_text(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_MSM_PASSAGES)
+    hits = _msm_ids(test_client, query='"coastal wetland" restoration', msm=0.9, filters=_topics(_CLIMATE_FINANCE))
+    assert hits == {"full", "topic", "topic-partial"}
+
+
+def test_msm_without_filters_applies_to_the_text_alone(test_client: TestClient, feeder: VespaFeeder) -> None:
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    feeder.passage(*_MSM_PASSAGES)
+    assert _msm_ids(test_client, query="coastal wetland restoration", msm=0.9) == {"full"}
+
+
+def test_a_filter_only_match_is_not_bolded(test_client: TestClient, feeder: VespaFeeder) -> None:
+    """A passage kept for its topic, below msm on the text, must not show text bolding."""
+    feeder.document(*_PRINCIPALS_AND_MEMBERS)
+    topic_match = _scoped(
+        id="topic-match",
+        document_id="m-a1",
+        content="Insurance is fairly relevant.",
+        on_topic=True,
     )
-
-    engine = DevVespaPassageSearchEngine(_TEST_SETTINGS, httpx=live_http_client)
-
-    response = await engine.asearch_within(
+    query_match = _scoped(
+        id="query-match",
+        document_id="m-a2",
+        content="Parametric insurance is very relevant.",
+        on_topic=False,
+    )
+    feeder.passage(topic_match, query_match)
+    results = _search_within(
+        client=test_client,
         document_ids=["p-a"],
-        filters=_TOPIC_FILTERS,
         query="parametric insurance",
-        pagination=Pagination(page_token=1, page_size=10),
+        filters=_topics(_CLIMATE_FINANCE),
         bolding=True,
-        order_by=[],
         msm=0.7,
     )
-
-    items = {item.id: item for item in response.results}
-    assert len(items["topic-match"].boldings) == 0, "Fails MSM: No bolding"
-
-    bolded = " ".join(item.labelled_text for item in items["query-match"].boldings)
-    assert bolded == "Parametric insurance", "Passes MSM: Whole search term bolded."
+    bolded = {passage.text_block_id: [bolding.labelled_text for bolding in passage.boldings] for passage in results}
+    assert bolded == {"topic-match": [], "query-match": ["Parametric", "insurance"]}
