@@ -116,6 +116,7 @@ schema document_metadata {
 
         field child_ids type array<string> {
             indexing: attribute | summary
+            attribute: fast-search
         }
 
         field root_ids type array<string> {
