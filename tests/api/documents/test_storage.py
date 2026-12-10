@@ -35,3 +35,21 @@ async def test_graph_hides_created_documents_but_not_created_principals(
     handler.add_response(_hits())
     await storage.graph(root_ids=["a-root"])
     assert HIDES_CREATED_DOCUMENTS in handler.last_json()["yql"]
+
+
+async def test_get_hides_created_documents_but_not_created_principals(
+    storage: VespaDocumentMetadataStorage,
+    handler: MockHandler,
+) -> None:
+    handler.add_response(_hits())
+    await storage.get(document_id="an-id")
+    assert HIDES_CREATED_DOCUMENTS in handler.last_json()["yql"]
+
+
+async def test_get_looks_the_document_up_by_id(
+    storage: VespaDocumentMetadataStorage,
+    handler: MockHandler,
+) -> None:
+    handler.add_response(_hits())
+    await storage.get(document_id="an-id")
+    assert handler.last_json()["ids"] == ["an-id"]

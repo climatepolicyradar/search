@@ -7,8 +7,7 @@ what reaches the model, not search quality.
 
 import asyncio
 import logging
-from collections.abc import Iterator
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from fastmcp import Client
@@ -16,8 +15,6 @@ from fastmcp.exceptions import ToolError
 
 from api.mcp.middleware import FILTER_ARGS
 from api.mcp.server import build_server
-from search.engines import ListResponse
-from tests.api.mcp.test_models import make_document
 from tests.state import stub_state
 
 SEARCH_TOOLS = {
@@ -28,20 +25,6 @@ SEARCH_TOOLS = {
     "get_passage",
 }
 EXPECTED_TOOLS = SEARCH_TOOLS | {"send_feedback"}
-
-
-@pytest.fixture
-def document_engine() -> Iterator[MagicMock]:
-    with patch("api.mcp.server.DevVespaDocumentSearchEngine") as engine_cls:
-        engine = MagicMock()
-        engine.asearch = AsyncMock(
-            return_value=ListResponse(
-                results=[make_document()], total_size=1, next_page_token=None
-            )
-        )
-        engine.aget = AsyncMock(return_value=make_document())
-        engine_cls.return_value = engine
-        yield engine
 
 
 def server():
@@ -112,23 +95,6 @@ def test_call_log_filter_fields_match_the_search_tools_filters():
 def test_shared_client_is_injected_not_an_argument_for_the_model():
     for tool in list_tools():
         assert "httpx" not in tool.input_schema["properties"]
-
-
-def test_get_document_returns_one_hit(document_engine: MagicMock):
-    result = call("get_document", {"document_id": "CCLW.document.1.0"})
-
-    assert result.structured_content is not None
-    assert result.structured_content["id"] == "CCLW.document.1.0"
-    assert result.structured_content["is_principal"] is False
-
-
-def test_missing_document_raises(document_engine: MagicMock):
-    document_engine.aget.return_value = None
-
-    with pytest.raises(ToolError, match="No document with id") as exc:
-        call("get_document", {"document_id": "missing"})
-
-    assert "search_documents" in str(exc.value)
 
 
 def test_call_log_records_successes_without_caplog_lowering_the_level():

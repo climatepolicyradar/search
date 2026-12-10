@@ -12,6 +12,10 @@ class DocumentMetadataStorage(Protocol):
         """Fetch one displayable document by slug, or None when there is no such document."""
         ...
 
+    async def get(self, document_id: str) -> DocumentMetadata | None:
+        """Fetch one displayable document by id, or None when there is no such document."""
+        ...
+
     async def graph(self, root_ids: list[str]) -> list[DocumentMetadata]:
         """Fetch every displayable document in the trees under the given roots."""
         ...
@@ -51,6 +55,21 @@ class VespaDocumentMetadataStorage:
                 "timeout": "5s",
                 "hits": 1,
                 "slugs": [slug],
+            },
+        )
+        return documents[0] if documents else None
+
+    async def get(self, document_id: str) -> DocumentMetadata | None:
+        """Fetch one displayable document by id, or None when there is no such document."""
+        documents = await self._query(
+            request_context="document_metadata.get",
+            request_body={
+                "yql": 'select * from document_metadata where id in (@ids) and !(type contains "document" and status contains "created")',
+                "presentation.summary": "search",
+                "ranking.profile": "unranked",
+                "ids": [document_id],
+                "timeout": "5s",
+                "hits": 1,
             },
         )
         return documents[0] if documents else None

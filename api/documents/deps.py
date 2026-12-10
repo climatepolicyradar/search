@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import Depends
+from fastmcp.dependencies import Depends as McpDepends
 
 from api.documents.service import DocumentService
 from api.state import StateDep
@@ -13,4 +14,5 @@ def _document_service(state: StateDep) -> DocumentService:
 DocumentServiceDep = Annotated[
     DocumentService,
     Depends(_document_service),
+    McpDepends(_document_service),
 ]
