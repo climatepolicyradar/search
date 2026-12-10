@@ -2,7 +2,7 @@ from typing import Any, Protocol
 
 import httpx2
 
-from api.search.models import SearchPage, SearchResponse
+from api.search.models import SearchId, SearchPage, SearchResponse
 from api.vespa.query import QueryPart, UnsupportedFilter
 from search.engines import OrderBy, Pagination
 from search.engines.vespa_query.client import Settings, aexecute_vespa_query
@@ -18,6 +18,7 @@ from search.engines.vespa_query.query_text_modifiers import (
     _parse_query,
     _resolve_geography_aliases,
 )
+from search.engines.vespa_query.response import VespaHit, VespaResponse
 
 
 def _where(node: Filter | AttributesCondition | FieldFilter) -> QueryPart | None:
@@ -88,6 +89,41 @@ def _phrase(index: int, phrase: str) -> QueryPart:
     )
 
 
+def _request_body(
+    query: str | None,
+    filters: Filter | None,
+    order_by: list[OrderBy],
+    msm: float,
+) -> dict[str, Any]:
+    parsed = _parse_query(query)
+    parts = [_free_text(parsed.free_text)] if parsed.free_text else []
+    parts.extend(_phrase(index=index, phrase=phrase) for index, phrase in enumerate(parsed.phrases))
+    sort = _sort(order_by)
+
+    request_body: dict[str, Any] = {
+        "ranking.profile": "bm25-title-geo",
+        "input.query(title_weight)": 2.0,
+        "model.language": "en",
+        "timeout": "5s",
+    }
+
+    if parsed.free_text and msm > 0.0:
+        request_body["input.query(msm)"] = msm
+
+    if filters is not None and (where := _where(filters)) is not None:
+        parts.append(where)
+
+    if (topic_ids := _topic_ids_from_filters(filters)) and not sort:
+        request_body["input.query(topic_q)"] = dict.fromkeys(topic_ids, 1.0)
+
+    condition = QueryPart.join("and", parts) if parts else QueryPart(clause="true", parameters={})
+    request_body.update(condition.parameters)
+    request_body.update(sort)
+
+    request_body["yql"] = f"select * from candidate_search_result where {condition.clause}"
+    return request_body
+
+
 class DocumentSearchStorage(Protocol):
     async def search(
         self,
@@ -99,6 +135,17 @@ class DocumentSearchStorage(Protocol):
         bolding: bool,
     ) -> SearchPage:
         """Fetch one page of search results matching the query and filters."""
+        ...
+
+    async def ids(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        order_by: list[OrderBy],
+        limit: int,
+        msm: float,
+    ) -> list[str]:
+        """Fetch the ids of the first `limit` search results, in order."""
         ...
 
 
@@ -117,36 +164,19 @@ class VespaDocumentSearchStorage:
         bolding: bool,
     ) -> SearchPage:
         """Fetch one page of search results matching the query and filters."""
-        parsed = _parse_query(query)
-        parts = [_free_text(parsed.free_text)] if parsed.free_text else []
-        parts.extend(_phrase(index=index, phrase=phrase) for index, phrase in enumerate(parsed.phrases))
-        sort = _sort(order_by)
+        request_body = _request_body(
+            order_by=order_by,
+            filters=filters,
+            query=query,
+            msm=msm,
+        )
 
-        request_body: dict[str, Any] = {
-            "presentation.summary": "search-exact" if bolding and parsed.phrases else "search",
+        request_body.update({
+            "presentation.summary": "search-exact" if bolding and _parse_query(query).phrases else "search",
             "offset": (pagination.page_token - 1) * pagination.page_size,
-            "ranking.profile": "bm25-title-geo",
-            "input.query(title_weight)": 2.0,
             "presentation.bolding": bolding,
             "hits": pagination.page_size,
-            "model.language": "en",
-            "timeout": "5s",
-        }
-
-        if parsed.free_text and msm > 0.0:
-            request_body["input.query(msm)"] = msm
-
-        if filters is not None and (where := _where(filters)) is not None:
-            parts.append(where)
-
-        if (topic_ids := _topic_ids_from_filters(filters)) and not sort:
-            request_body["input.query(topic_q)"] = dict.fromkeys(topic_ids, 1.0)
-
-        condition = QueryPart.join("and", parts) if parts else QueryPart(clause="true", parameters={})
-        request_body.update(condition.parameters)
-        request_body.update(sort)
-
-        request_body["yql"] = f"select * from candidate_search_result where {condition.clause}"
+        })
 
         response = SearchResponse.model_validate(
             await aexecute_vespa_query(
@@ -166,3 +196,41 @@ class VespaDocumentSearchStorage:
             total_size=response.root.fields.total_count,
             hits=[hit.fields for hit in response.root.children or []],
         )
+
+    async def ids(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        order_by: list[OrderBy],
+        limit: int,
+        msm: float,
+    ) -> list[str]:
+        """Fetch the ids of the first `limit` search results, in order."""
+        request_body = _request_body(
+            order_by=order_by,
+            filters=filters,
+            query=query,
+            msm=msm,
+        )
+
+        request_body.update({
+            "presentation.summary": "ids",
+            "presentation.bolding": False,
+            "hits": limit,
+        })
+
+        response = VespaResponse[VespaHit[SearchId]].model_validate(
+            await aexecute_vespa_query(
+                endpoint=f"{self.settings.vespa_endpoint}/search",
+                token=self.settings.vespa_read_token,
+                request_context="candidate_search_result.ids",
+                request_body=request_body,
+                client=self._httpx,
+            )
+        )
+
+        response.root.raise_if_errors(
+            request_context="candidate_search_result.ids",
+        )
+
+        return [hit.fields.id for hit in response.root.children or []]

@@ -19,6 +19,10 @@ class SearchHit(ByNameModel):
     description_not_stemmed: str | None = None
 
 
+class SearchId(ByNameModel):
+    id: str
+
+
 class SearchTotals(BaseModel):
     total_count: int = Field(validation_alias="totalCount")
 

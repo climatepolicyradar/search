@@ -53,3 +53,23 @@ async def test_get_looks_the_document_up_by_id(
     handler.add_response(_hits())
     await storage.get(document_id="an-id")
     assert handler.last_json()["ids"] == ["an-id"]
+
+
+async def test_documents_fetches_every_id_asked_for(
+    storage: VespaDocumentMetadataStorage,
+    handler: MockHandler,
+) -> None:
+    handler.add_response(_hits())
+    await storage.documents(ids=["a", "b"])
+    request = handler.last_json()
+    assert ["id in (@ids)" in request["yql"], request["ids"], request["hits"]] == [True, ["a", "b"], 2]
+
+
+async def test_parents_matches_on_child_ids_with_an_explicit_hit_count(
+    storage: VespaDocumentMetadataStorage,
+    handler: MockHandler,
+) -> None:
+    handler.add_response(_hits())
+    await storage.parents(child_ids=["a", "b"])
+    request = handler.last_json()
+    assert ["child_ids in (@child_ids)" in request["yql"], request["child_ids"], request["hits"]] == [True, ["a", "b"], 5000]
