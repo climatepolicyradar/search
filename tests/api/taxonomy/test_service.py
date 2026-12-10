@@ -55,6 +55,36 @@ async def test_the_hardcoded_taxonomy_is_merged_in() -> None:
     assert service.roots() != []
 
 
+def test_tagged_topics_raises_before_the_first_fetch() -> None:
+    with pytest.raises(TaxonomyNotLoadedError):
+        _service(StubLabelStorage()).tagged_topics()
+
+
+async def test_tagged_topics_are_those_with_documents() -> None:
+    documents = StubDocumentSearchStorage()
+    documents.count_labels({"concept::Q1343": 3, "concept::Q631": 0})
+    service = TaxonomyService(labels=LabelService(storage=StubLabelStorage()), documents=documents)
+
+    await service._refresh()
+
+    assert service.tagged_topics() == {"concept::Q1343"}
+    assert documents.label_counts_requests[-1].label_types == ["concept"]
+
+
+async def test_a_failed_topic_count_still_loads_the_taxonomy() -> None:
+    stub = StubLabelStorage()
+    stub.add(KEYWORD)
+    documents = StubDocumentSearchStorage()
+    documents.fail_with(VESPA_DOWN)
+    service = TaxonomyService(labels=LabelService(storage=stub), documents=documents)
+
+    await service._poll_once()
+
+    assert "keyword::Flood" in {root.id for root in service.roots()}
+    with pytest.raises(TaxonomyNotLoadedError):
+        service.tagged_topics()
+
+
 async def test_a_failed_refresh_keeps_the_last_good_taxonomy() -> None:
     stub = StubLabelStorage()
     stub.add(KEYWORD)

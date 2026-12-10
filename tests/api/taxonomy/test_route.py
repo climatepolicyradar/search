@@ -76,7 +76,7 @@ async def test_the_ancestors_kept_are_counted_too(
 ) -> None:
     await _load(state, label_storage)
     test_client.get("/search/labels:taxonomy", params={"include": "**/keyword::*"})
-    assert document_search.label_counts_requests[0].label_types == ["concept", "keyword"]
+    assert document_search.label_counts_requests[-1].label_types == ["concept", "keyword"]
 
 
 async def test_a_pattern_returns_the_tree_leading_to_the_match(
@@ -114,7 +114,7 @@ async def test_a_query_narrows_the_documents_counted(
 ) -> None:
     await _load(state, label_storage)
     test_client.get("/search/labels:taxonomy", params={"query": "flood"})
-    assert document_search.label_counts_requests[0].query == "flood"
+    assert document_search.label_counts_requests[-1].query == "flood"
 
 
 async def test_without_a_query_every_document_is_counted(
@@ -125,7 +125,7 @@ async def test_without_a_query_every_document_is_counted(
 ) -> None:
     await _load(state, label_storage)
     test_client.get("/search/labels:taxonomy")
-    assert document_search.label_counts_requests[0].query is None
+    assert document_search.label_counts_requests[-1].query is None
 
 
 async def test_children_are_nested_under_their_parent(
