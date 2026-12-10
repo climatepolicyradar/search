@@ -5,20 +5,17 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from api.documents.models import DocumentMetadata
 from api.mcp.models import PassageInContext, PassageResults
 from api.passages.mcp import document_titles
-from search.engines import ListResponse, OrderBy, Pagination, VespaError
-from search.engines.vespa_query.filters import FieldFilter, Filter
+from search.engines import OrderBy, VespaError
 from search.passage import Passage
 from search.vespa.passage import VespaPageBoxes, VespaPassage
-from tests.api.mcp.test_models import make_document
+from tests.api.documents.storage import StubDocumentMetadataStorage
 from tests.api.passages.storage import (
     SearchRequest,
     SearchWithinRequest,
     StubPassageStorage,
-)
-from tests.engines.dev_vespa.stub_documents_search_engine import (
-    StubDocumentSearchEngine,
 )
 
 
@@ -37,8 +34,8 @@ def _passage(text_block_id: str, content: str) -> VespaPassage:
     return _vespa_passage(text_block_id=text_block_id, content=content, document_id="CCLW.document.1.0", principal_id="CCLW.family.1.0", idx=0)
 
 
-def _titled(documents: StubDocumentSearchEngine) -> None:
-    documents.add_asearch_response(ListResponse(results=[make_document(id="CCLW.family.1.0")], total_size=1, next_page_token=None))
+def _titled(document_metadata: StubDocumentMetadataStorage) -> None:
+    document_metadata.add(DocumentMetadata(id="CCLW.family.1.0", type="principal", title="Climate Change Act", root_ids=["CCLW.family.1.0"]))
 
 
 async def _search(mcp: Client, arguments: dict[str, Any]) -> PassageResults:
@@ -63,9 +60,9 @@ def _last_within(storage: StubPassageStorage) -> SearchWithinRequest:
     return request
 
 
-async def _has_more(passage_storage: StubPassageStorage, mcp: Client, documents: StubDocumentSearchEngine, returned: int) -> bool:
+async def _has_more(passage_storage: StubPassageStorage, mcp: Client, document_metadata: StubDocumentMetadataStorage, returned: int) -> bool:
     passage_storage.add(*[_passage(f"d::{number}", f"Passage {number}.") for number in range(returned)])
-    _titled(documents)
+    _titled(document_metadata)
     return (await _search(mcp, {"limit": 2})).has_more
 
 
@@ -116,24 +113,23 @@ async def test_regions_reach_storage(passage_storage: StubPassageStorage, mcp: C
 
 async def test_it_overfetches_and_drops_repeats_across_versions(
     passage_storage: StubPassageStorage,
-    documents: StubDocumentSearchEngine,
+    document_metadata: StubDocumentMetadataStorage,
     mcp: Client,
 ) -> None:
     same = "The Act sets a target for adaptation finance."
     passage_storage.add(_passage("v1::1", same), _passage("v2::1", same), _passage("v1::2", "Other text."))
-    _titled(documents)
+    _titled(document_metadata)
     result = await _search(mcp, {"limit": 2})
     assert [_last_search(passage_storage).pagination.page_size, [hit.text_block_id for hit in result.results]] == [4, ["v1::1", "v1::2"]]
 
 
-async def test_it_drops_repeats_across_documents(passage_storage: StubPassageStorage, documents: StubDocumentSearchEngine, mcp: Client) -> None:
+async def test_it_drops_repeats_across_documents(passage_storage: StubPassageStorage, mcp: Client) -> None:
     same = "Kenya will mobilise adaptation finance."
     passage_storage.add(_vespa_passage("a::1", same, "a", "ndc.1", 1), _vespa_passage("b::1", same, "b", "ndc.2", 1))
-    documents.add_asearch_response(ListResponse(results=[], total_size=0, next_page_token=None))
     assert len((await _search(mcp, {})).results) == 1
 
 
-async def test_it_drops_headings_and_page_furniture(passage_storage: StubPassageStorage, documents: StubDocumentSearchEngine, mcp: Client) -> None:
+async def test_it_drops_headings_and_page_furniture(passage_storage: StubPassageStorage, document_metadata: StubDocumentMetadataStorage, mcp: Client) -> None:
     passage_storage.add(
         _passage("h", "Heading.").model_copy(update={"looks_like_short_heading": True}),
         _passage("f", "Footer.").model_copy(update={"is_page_header_or_footer": True}),
@@ -141,38 +137,38 @@ async def test_it_drops_headings_and_page_furniture(passage_storage: StubPassage
         _passage("ref", "References.").model_copy(update={"looks_like_reference_list": True}),
         _passage("body", "Body."),
     )
-    _titled(documents)
+    _titled(document_metadata)
     assert [hit.text_block_id for hit in (await _search(mcp, {})).results] == ["body"]
 
 
-async def test_passages_carry_their_document_title(passage_storage: StubPassageStorage, documents: StubDocumentSearchEngine, mcp: Client) -> None:
+async def test_passages_carry_their_document_title(passage_storage: StubPassageStorage, document_metadata: StubDocumentMetadataStorage, mcp: Client) -> None:
     passage_storage.add(_passage("p_1_b_1", "The Act sets a target."))
-    _titled(documents)
+    _titled(document_metadata)
     assert (await _search(mcp, {})).results[0].document_title == "Climate Change Act"
 
 
 async def test_no_more_when_fewer_than_an_overfetched_page_come_back(
     passage_storage: StubPassageStorage,
-    documents: StubDocumentSearchEngine,
+    document_metadata: StubDocumentMetadataStorage,
     mcp: Client,
 ) -> None:
-    assert await _has_more(passage_storage, mcp, documents, 2) is False
+    assert await _has_more(passage_storage, mcp, document_metadata, 2) is False
 
 
 async def test_more_when_there_are_more_unique_passages_than_the_limit(
     passage_storage: StubPassageStorage,
-    documents: StubDocumentSearchEngine,
+    document_metadata: StubDocumentMetadataStorage,
     mcp: Client,
 ) -> None:
-    assert await _has_more(passage_storage, mcp, documents, 3) is True
+    assert await _has_more(passage_storage, mcp, document_metadata, 3) is True
 
 
 async def test_more_when_a_full_overfetched_page_comes_back(
     passage_storage: StubPassageStorage,
-    documents: StubDocumentSearchEngine,
+    document_metadata: StubDocumentMetadataStorage,
     mcp: Client,
 ) -> None:
-    assert await _has_more(passage_storage, mcp, documents, 4) is True
+    assert await _has_more(passage_storage, mcp, document_metadata, 4) is True
 
 
 async def test_a_vespa_failure_gets_a_fixed_message(passage_storage: StubPassageStorage, mcp: Client) -> None:
@@ -219,31 +215,31 @@ async def test_an_unreadable_vespa_answer_says_retrying_wont_help(passage_storag
 
 async def test_get_passage_returns_full_text_with_neighbours(
     passage_storage: StubPassageStorage,
-    documents: StubDocumentSearchEngine,
+    document_metadata: StubDocumentMetadataStorage,
     mcp: Client,
 ) -> None:
     long_text = "s.25 Climate Change Fund. " * 100
     passage_storage.add(_vespa_passage("d::70", "Before.", "d", None, 70), _vespa_passage("d::71", long_text, "d", None, 71), _vespa_passage("d::72", "After.", "d", None, 72))
-    _titled(documents)
+    _titled(document_metadata)
     result = await _get(mcp, {"text_block_id": "d::71"})
     assert [result.passage.text, result.passage.text_truncated] == [long_text, False]
     assert [[hit.text_block_id for hit in result.before], [hit.text_block_id for hit in result.after]] == [["d::70"], ["d::72"]]
 
 
-async def test_get_passage_at_the_start_of_a_document(passage_storage: StubPassageStorage, documents: StubDocumentSearchEngine, mcp: Client) -> None:
+async def test_get_passage_at_the_start_of_a_document(passage_storage: StubPassageStorage, document_metadata: StubDocumentMetadataStorage, mcp: Client) -> None:
     passage_storage.add(_vespa_passage("d::0", "First.", "d", None, 0), _vespa_passage("d::1", "Second.", "d", None, 1))
-    _titled(documents)
+    _titled(document_metadata)
     result = await _get(mcp, {"text_block_id": "d::0"})
     assert [result.passage.text_block_id, result.before] == ["d::0", []]
 
 
 async def test_get_passage_with_no_context_is_just_the_passage(
     passage_storage: StubPassageStorage,
-    documents: StubDocumentSearchEngine,
+    document_metadata: StubDocumentMetadataStorage,
     mcp: Client,
 ) -> None:
     passage_storage.add(_vespa_passage("d::0", "First.", "d", None, 0), _vespa_passage("d::1", "Second.", "d", None, 1))
-    _titled(documents)
+    _titled(document_metadata)
     result = await _get(mcp, {"text_block_id": "d::1", "context": 0})
     assert [result.before, result.passage.text_block_id, result.after] == [[], "d::1", []]
 
@@ -258,20 +254,18 @@ async def test_get_passage_context_is_capped(mcp: Client) -> None:
         await _get(mcp, {"text_block_id": "d::71", "context": 4})
 
 
-async def test_document_titles_are_looked_up_once_by_principal(documents: StubDocumentSearchEngine) -> None:
-    _titled(documents)
+async def test_document_titles_are_looked_up_once_by_principal(document_metadata: StubDocumentMetadataStorage) -> None:
+    _titled(document_metadata)
     passages = [Passage(document_id="v1", principal_id="CCLW.family.1.0"), Passage(document_id="v2", principal_id="CCLW.family.1.0"), Passage(document_id="CCLW.document.9.0")]
-    titles = await document_titles(passages, documents)
-    request = documents.asearch_requests[-1]
-    assert request.filters == Filter(op="or", filters=[FieldFilter(field="id", op="contains", value="CCLW.family.1.0"), FieldFilter(field="id", op="contains", value="CCLW.document.9.0")])
-    assert [request.pagination, titles] == [Pagination(page_token=1, page_size=2), {"CCLW.family.1.0": "Climate Change Act"}]
+    titles = await document_titles(passages, document_metadata)
+    assert [document_metadata.documents_requests, titles] == [[["CCLW.family.1.0", "CCLW.document.9.0"]], {"CCLW.family.1.0": "Climate Change Act"}]
 
 
-async def test_no_passages_need_no_title_lookup(documents: StubDocumentSearchEngine) -> None:
-    assert [await document_titles([], documents), documents.asearch_requests] == [{}, []]
+async def test_no_passages_need_no_title_lookup(document_metadata: StubDocumentMetadataStorage) -> None:
+    assert [await document_titles([], document_metadata), document_metadata.documents_requests] == [{}, []]
 
 
-async def test_a_title_lookup_failure_surfaces(documents: StubDocumentSearchEngine) -> None:
-    documents.add_asearch_response(VespaError("down", status_code=503))
+async def test_a_title_lookup_failure_surfaces(document_metadata: StubDocumentMetadataStorage) -> None:
+    document_metadata.fail_with(VespaError("down", status_code=503))
     with pytest.raises(VespaError):
-        await document_titles([Passage(document_id="d")], documents)
+        await document_titles([Passage(document_id="d")], document_metadata)

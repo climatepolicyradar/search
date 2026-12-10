@@ -5,6 +5,8 @@ from fastmcp.exceptions import ToolError
 from fastmcp.tools import tool
 from pydantic import Field
 
+from api.documents.deps import DocumentMetadataStorageDep
+from api.documents.storage import DocumentMetadataStorage
 from api.mcp import descriptions
 from api.mcp.filters import Category, FilterArgError, Region, build_filter
 from api.mcp.models import (
@@ -16,11 +18,9 @@ from api.mcp.models import (
     worth_quoting,
 )
 from api.mcp.tools import DEFAULT_LIMIT, READ_ONLY, Limit
-from api.passages.deps import DocumentSearchEngineDep, PassageServiceDep
+from api.passages.deps import PassageServiceDep
 from api.passages.storage import DEFAULT_RANKING_PROFILE
 from search.engines import OrderBy, Pagination
-from search.engines.dev_vespa.documents_search_engine import DocumentSearchEngine
-from search.engines.vespa_query.filters import FieldFilter, Filter
 from search.passage import Passage
 
 # Passages are fetched with headroom, so dropping repeats and headings still
@@ -29,7 +29,7 @@ PASSAGE_OVERFETCH = 2
 MAX_CONTEXT_PASSAGES = 3
 
 
-async def document_titles(passages: Iterable[Passage], documents: DocumentSearchEngine) -> dict[str, str]:
+async def document_titles(passages: Iterable[Passage], documents: DocumentMetadataStorage) -> dict[str, str]:
     """
     Titles for the documents these passages come from, in one query.
 
@@ -39,22 +39,13 @@ async def document_titles(passages: Iterable[Passage], documents: DocumentSearch
     ids = list(dict.fromkeys(title_id(passage) for passage in passages))
     if not ids:
         return {}
-    results = await documents.asearch(
-        query=None,
-        pagination=Pagination(page_token=1, page_size=len(ids)),
-        order_by=[],
-        filters=Filter(
-            op="or",
-            filters=[FieldFilter(field="id", op="contains", value=document_id) for document_id in ids],
-        ),
-    )
-    return {document.id: document.title for document in results.results}
+    return {document.id: document.title for document in await documents.documents(ids) if document.title is not None}
 
 
 @tool(description=descriptions.SEARCH_PASSAGES, annotations=READ_ONLY)
 async def search_passages(
     service: PassageServiceDep,
-    documents: DocumentSearchEngineDep,
+    documents: DocumentMetadataStorageDep,
     query: Annotated[str, Field(description=descriptions.QUERY)],
     document_ids: Annotated[list[str] | None, Field(description=descriptions.DOCUMENT_IDS)] = None,
     geographies: Annotated[list[str] | None, Field(description=descriptions.GEOGRAPHIES)] = None,
@@ -111,7 +102,7 @@ async def search_passages(
 @tool(description=descriptions.GET_PASSAGE, annotations=READ_ONLY)
 async def get_passage(
     service: PassageServiceDep,
-    documents: DocumentSearchEngineDep,
+    documents: DocumentMetadataStorageDep,
     text_block_id: Annotated[str, Field(description=descriptions.TEXT_BLOCK_ID)],
     context: Annotated[int, Field(ge=0, le=MAX_CONTEXT_PASSAGES, description=descriptions.CONTEXT)] = 1,
 ) -> PassageInContext:
