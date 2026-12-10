@@ -2,21 +2,16 @@
 E2E tests for the passages schema and its parent-child references.
 
 Spins up an isolated Vespa container (reuses one on port 8089 if already
-running from a prior run — same pattern as test_vespa_e2e.py), feeds
+running from a prior run — same pattern as test_documents.py), feeds
 documents and passages, and verifies imported doc-level / Principal-level
 fields resolve through the schema's `reference<documents>` fields.
 
 Set TEST_VESPA_REMOVE_CONTAINER=1 to remove the container after the test.
 
-Run with: uv run pytest tests/test_vespa_passages_e2e.py
+Run with: uv run pytest tests/e2e/test_passages.py
 """
 
-import os
 import re
-import shutil
-import tempfile
-from collections.abc import Generator
-from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -24,7 +19,6 @@ import pytest
 import requests as req
 from polyfactory.factories.pydantic_factory import ModelFactory
 from vespa.application import Vespa
-from vespa.deployment import VespaDocker
 
 from search.data_in_models import (
     Document,
@@ -38,7 +32,6 @@ from search.engines.dev_vespa import (
     DevVespaPassageSearchEngine,
     FieldFilter,
     Filter,
-    Settings,
 )
 from search.passage import (
     Passage,
@@ -56,13 +49,10 @@ from search.vespa.passage import (
     VespaPassageUpdate,
 )
 from search.vespa.sources.embeddings_input_v2 import TextBlock
-from tests.vespa_e2e import _source_document_to_vespa_update
-
-VESPA_APP_DIR = Path(__file__).resolve().parents[1] / "vespa" / "app"
-_PORT = 8089
-_TEST_SETTINGS = Settings(
-    vespa_endpoint=f"http://localhost:{_PORT}",  # type: ignore[arg-type]
-    vespa_read_token="",  # nosec B106
+from tests.e2e.vespa import (
+    _TEST_SETTINGS,
+    VESPA_APP_DIR,
+    _source_document_to_vespa_update,
 )
 
 _TOC_TEXT = (
@@ -95,61 +85,6 @@ class DocumentFactory(ModelFactory[Document]):
         if "documents" not in kwargs:
             kwargs["documents"] = []
         return super().build(factory_use_construct=factory_use_construct, **kwargs)
-
-
-def _vespa_ready() -> bool:
-    try:
-        return (
-            req.get(
-                f"{_TEST_SETTINGS.vespa_endpoint}state/v1/health", timeout=2
-            ).status_code
-            == req.codes.ok
-        )
-    except Exception:
-        return False
-
-
-@pytest.fixture(scope="module")
-def vespa_app() -> Generator[Vespa, None, None]:
-    remove_container = bool(os.environ.get("TEST_VESPA_REMOVE_CONTAINER"))
-    vespa_docker = None
-    app_dir = None
-
-    if _vespa_ready():
-        app = Vespa(url="http://localhost", port=_PORT)
-    else:
-        app_dir = Path(tempfile.mkdtemp())
-        shutil.copytree(VESPA_APP_DIR / "schemas", app_dir / "schemas")
-        shutil.copytree(
-            VESPA_APP_DIR / "lucene-linguistics", app_dir / "lucene-linguistics"
-        )
-        shutil.copytree(VESPA_APP_DIR / "rules", app_dir / "rules")
-        shutil.copy(
-            Path(__file__).parent / "vespa_test_services.xml", app_dir / "services.xml"
-        )
-        vespa_docker = VespaDocker(port=_PORT)
-        app = vespa_docker.deploy_from_disk(
-            application_name="searchtestvespae2e",
-            application_root=app_dir,
-            max_wait_application=600,
-        )
-
-    try:
-        yield app
-    finally:
-        if remove_container and vespa_docker and vespa_docker.container:
-            vespa_docker.container.remove(force=True)
-        if app_dir is not None:
-            shutil.rmtree(app_dir, ignore_errors=True)
-
-
-@pytest.fixture(autouse=True)
-def clean_docs(vespa_app: Vespa):
-    """Delete all documents after each test for isolation."""
-    yield
-    vespa_app.delete_all_docs(
-        content_cluster_name="search-production", schema="documents"
-    )
 
 
 @pytest.fixture(autouse=True)

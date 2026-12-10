@@ -4,8 +4,8 @@ Labels e2e tests for Vespa.
 E2E tests for labels: document-embedded label filters, concepts via the
 label filter surface, label linguistics, and the standalone ``labels`` schema.
 
-Run against a real Vespa instance via the shared ``vespa_e2e`` fixtures
-(port 8089). Run with: uv run pytest tests/test_vespa_labels_e2e.py
+Run against a real Vespa instance via the shared fixtures in ``conftest.py``
+(port 8089). Run with: uv run pytest tests/e2e/test_labels.py
 """
 
 from typing import Any, Literal, TypedDict
@@ -30,14 +30,12 @@ from search.engines.dev_vespa import (
     Filter,
 )
 from search.vespa.models import VespaAssign, VespaUpdate
-from tests.vespa_e2e import (
+from tests.e2e.vespa import (
     _TEST_SETTINGS,
     _source_document_to_vespa_update,
     get_search_ids,
     rule_cases,
 )
-
-pytest_plugins = ["tests.vespa_e2e"]
 
 type VespaLabelStatus = Literal["active", "inactive"]
 

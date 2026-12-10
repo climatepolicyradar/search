@@ -153,7 +153,7 @@ update operation.
 #### The e2e test helper
 
 The e2e tests turn a test `Document` into a Vespa update with
-`_source_document_to_vespa_update` in `tests/vespa_e2e.py`. It is separate from
+`_source_document_to_vespa_update` in `tests/e2e/vespa.py`. It is separate from
 the Fusion export, so the two can drift: it writes `document_source`, which the
 API reads back, and builds the other fields itself.
 
@@ -193,8 +193,8 @@ Tests:
 - `tests/engines/dev_vespa/test_dev_vespa.py` for the sort string
 - `tests/test_api_documents_sorting.py` for `order_by` accepting the field
 - `tests/engines/vespa_query/test_filters.py` for filter YQL
-- An e2e test in `tests/test_vespa_e2e.py` that feeds documents and checks the
-  order or the matches. It needs the e2e test helper from step 3
+- An e2e test in `tests/e2e/test_documents.py` that feeds documents and checks
+  the order or the matches. It needs the e2e test helper from step 3
 
 Once it's deployed, call the API with the new sort or filter and check the
 results by eye.
@@ -217,7 +217,7 @@ results by eye.
 [ ] Schema field: type, attribute / fast-search / summary chosen     (search: documents.sd)
 [ ] Added to each document-summary that returns it                   (search: documents.sd)
 [ ] Populated in the Fusion dbt models, with a unit test             (data-lake: fusion)
-[ ] E2e test helper populates it, if an e2e test needs it            (search: tests/vespa_e2e.py)
+[ ] E2e test helper populates it, if an e2e test needs it            (search: tests/e2e/vespa.py)
 [ ] Schema and feeder deployed, then re-fed and checked              (search: Prefect)
 [ ] Engine and API: sort / filter / response model, with tests       (search, separate PR)
 [ ] Frontend behind `new-search`, merged after the API is deployed   (navigator-frontend)

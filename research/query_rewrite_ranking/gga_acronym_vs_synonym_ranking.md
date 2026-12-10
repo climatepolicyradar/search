@@ -142,8 +142,7 @@ only "gga", one containing only "global goal adaptation", padded to the same
 word count — and searching `gga` gave `bm25(content)` of **0.656** for the
 acronym-only passage against **0.671** for the phrase-only passage. The phrase
 won, exactly as the corpus math predicts. (Ad hoc measurement against
-`tests/test_vespa_passages_e2e.py`'s local Vespa fixture — not a committed
-test.)
+`tests/e2e/test_passages.py`'s local Vespa fixture — not a committed test.)
 
 ## Scores
 
@@ -313,4 +312,4 @@ synthetic passages (local Docker Vespa, not production):
 - BM25/IDF formula reference:
   [docs.vespa.ai/en/reference/bm25.html](https://docs.vespa.ai/en/reference/bm25.html)
 - Existing test coverage: `relevance_tests/test_passages.py` (case categorized
-  `acronym-gga`), `tests/test_vespa_passages_e2e.py`
+  `acronym-gga`), `tests/e2e/test_passages.py`
