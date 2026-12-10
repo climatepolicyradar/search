@@ -4,6 +4,7 @@ from fastmcp.exceptions import ToolError
 
 from api.labels.models import VespaLabel
 from api.mcp.models import TopicHit, TopicResults
+from api.mcp.tools import MAX_QUERY_CHARS
 from api.state import State
 from search.engines.vespa_query.filters import FieldFilter, Filter
 from tests.api.labels.storage import StubLabelStorage
@@ -55,4 +56,11 @@ async def test_no_tagged_topics_returns_none_without_searching(state: State, doc
 async def test_errors_before_tagged_topics_are_counted(label_storage: StubLabelStorage, mcp: Client) -> None:
     with pytest.raises(ToolError):
         await _topics(mcp)
+    assert label_storage.requests == []
+
+
+@pytest.mark.parametrize("query", ["   ", "a" * (MAX_QUERY_CHARS + 1)])
+async def test_a_blank_or_overlong_query_is_rejected(label_storage: StubLabelStorage, mcp: Client, query: str) -> None:
+    with pytest.raises(ToolError):
+        await mcp.call_tool("search_topics", {"query": query})
     assert label_storage.requests == []

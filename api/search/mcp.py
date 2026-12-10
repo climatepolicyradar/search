@@ -5,27 +5,44 @@ from fastmcp.tools import tool
 from pydantic import Field
 
 from api.mcp import descriptions
-from api.mcp.filters import Category, Region, ResponseArea, build_filter
-from api.mcp.tools import DEFAULT_LIMIT, READ_ONLY, Limit
+from api.mcp.filters import (
+    Category,
+    Region,
+    ResponseArea,
+    build_filter,
+    check_topics_exist,
+)
+from api.mcp.tools import (
+    DEFAULT_LIMIT,
+    MAX_FILTER_VALUES,
+    MAX_PAGE,
+    READ_ONLY,
+    FilterValues,
+    Limit,
+    SearchQuery,
+)
 from api.search.deps import SearchServiceDep
 from api.search.schemas import MCPSearchResult, MCPSearchResults
+from api.taxonomy.deps import TaxonomyServiceDep
 from search.engines import OrderBy, Pagination
 
 
 @tool(description=descriptions.SEARCH_DOCUMENTS, annotations=READ_ONLY)
 async def search_documents(
     service: SearchServiceDep,
-    query: Annotated[str, Field(description=descriptions.QUERY)],
-    geographies: Annotated[list[str] | None, Field(description=descriptions.GEOGRAPHIES)] = None,
-    regions: Annotated[list[Region] | None, Field(description=descriptions.REGIONS)] = None,
-    categories: Annotated[list[Category] | None, Field(description=descriptions.CATEGORIES)] = None,
-    response_areas: Annotated[list[ResponseArea] | None, Field(description=descriptions.RESPONSE_AREAS)] = None,
-    topics: Annotated[list[str] | None, Field(description=descriptions.TOPICS)] = None,
+    taxonomy: TaxonomyServiceDep,
+    query: Annotated[SearchQuery, Field(description=descriptions.QUERY)],
+    geographies: Annotated[FilterValues | None, Field(description=descriptions.GEOGRAPHIES)] = None,
+    regions: Annotated[list[Region] | None, Field(max_length=MAX_FILTER_VALUES, description=descriptions.REGIONS)] = None,
+    categories: Annotated[list[Category] | None, Field(max_length=MAX_FILTER_VALUES, description=descriptions.CATEGORIES)] = None,
+    response_areas: Annotated[list[ResponseArea] | None, Field(max_length=MAX_FILTER_VALUES, description=descriptions.RESPONSE_AREAS)] = None,
+    topics: Annotated[FilterValues | None, Field(description=descriptions.TOPICS)] = None,
     published_after: Annotated[date | None, Field(description=descriptions.PUBLISHED_AFTER)] = None,
     published_before: Annotated[date | None, Field(description=descriptions.PUBLISHED_BEFORE)] = None,
     limit: Annotated[Limit, Field(description=descriptions.DOCUMENT_LIMIT)] = DEFAULT_LIMIT,
-    page: Annotated[int, Field(ge=1, description=descriptions.PAGE)] = 1,
+    page: Annotated[int, Field(ge=1, le=MAX_PAGE, description=descriptions.PAGE)] = 1,
 ) -> MCPSearchResults:
+    check_topics_exist(topics, taxonomy)
     found = await service.search(
         order_by=[OrderBy(field="relevance", direction="desc")],
         query=query,

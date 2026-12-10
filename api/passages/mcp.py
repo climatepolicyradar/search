@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Annotated
 
 from fastmcp.exceptions import ToolError
@@ -8,7 +8,13 @@ from pydantic import Field
 from api.documents.deps import DocumentMetadataStorageDep
 from api.documents.storage import DocumentMetadataStorage
 from api.mcp import descriptions
-from api.mcp.filters import Category, FilterArgError, Region, build_filter
+from api.mcp.filters import (
+    Category,
+    FilterArgError,
+    Region,
+    build_filter,
+    check_topics_exist,
+)
 from api.mcp.models import (
     PassageHit,
     PassageInContext,
@@ -17,9 +23,17 @@ from api.mcp.models import (
     title_id,
     worth_quoting,
 )
-from api.mcp.tools import DEFAULT_LIMIT, READ_ONLY, Limit
+from api.mcp.tools import (
+    DEFAULT_LIMIT,
+    MAX_FILTER_VALUES,
+    READ_ONLY,
+    FilterValues,
+    Limit,
+    SearchQuery,
+)
 from api.passages.deps import PassageServiceDep
 from api.passages.storage import DEFAULT_RANKING_PROFILE
+from api.taxonomy.deps import TaxonomyServiceDep
 from search.engines import OrderBy, Pagination
 from search.passage import Passage
 
@@ -29,33 +43,57 @@ PASSAGE_OVERFETCH = 2
 MAX_CONTEXT_PASSAGES = 3
 
 
-async def document_titles(passages: Iterable[Passage], documents: DocumentMetadataStorage) -> dict[str, str]:
+async def document_titles(
+    passages: Iterable[Passage],
+    documents: DocumentMetadataStorage,
+    known: Mapping[str, str] | None = None,
+) -> dict[str, str]:
     """
     Titles for the documents these passages come from, in one query.
 
     Passages don't carry a title, and without one the model needs an extra
     call per document just to say what it's quoting.
+
+    :param known: Titles already looked up, which aren't fetched again.
     """
-    ids = list(dict.fromkeys(title_id(passage) for passage in passages))
+    known = known or {}
+    ids = list(dict.fromkeys(document_id for document_id in (title_id(passage) for passage in passages) if document_id not in known))
     if not ids:
-        return {}
-    return {document.id: document.title for document in await documents.documents(ids) if document.title is not None}
+        return dict(known)
+    return {**known, **{document.id: document.title for document in await documents.documents(ids) if document.title is not None}}
+
+
+async def check_documents_exist(document_ids: list[str], documents: DocumentMetadataStorage) -> dict[str, str]:
+    """
+    Raise for an id we don't have, which would otherwise just match nothing.
+
+    :raises FilterArgError: When a document id isn't found
+    :return: The documents' titles by id, so they needn't be fetched again
+    """
+    found = await documents.documents(list(dict.fromkeys(document_ids)))
+    found_ids = {document.id for document in found}
+    missing = [document_id for document_id in document_ids if document_id not in found_ids]
+    if missing:
+        raise FilterArgError(f"No document with id {', '.join(map(repr, missing))}. Use search_documents to find a document's id.")
+    return {document.id: document.title for document in found if document.title is not None}
 
 
 @tool(description=descriptions.SEARCH_PASSAGES, annotations=READ_ONLY)
 async def search_passages(
     service: PassageServiceDep,
     documents: DocumentMetadataStorageDep,
-    query: Annotated[str, Field(description=descriptions.QUERY)],
-    document_ids: Annotated[list[str] | None, Field(description=descriptions.DOCUMENT_IDS)] = None,
-    geographies: Annotated[list[str] | None, Field(description=descriptions.GEOGRAPHIES)] = None,
-    regions: Annotated[list[Region] | None, Field(description=descriptions.REGIONS)] = None,
-    categories: Annotated[list[Category] | None, Field(description=descriptions.CATEGORIES)] = None,
-    topics: Annotated[list[str] | None, Field(description=descriptions.TOPICS)] = None,
+    taxonomy: TaxonomyServiceDep,
+    query: Annotated[SearchQuery, Field(description=descriptions.QUERY)],
+    document_ids: Annotated[FilterValues | None, Field(description=descriptions.DOCUMENT_IDS)] = None,
+    geographies: Annotated[FilterValues | None, Field(description=descriptions.GEOGRAPHIES)] = None,
+    regions: Annotated[list[Region] | None, Field(max_length=MAX_FILTER_VALUES, description=descriptions.REGIONS)] = None,
+    categories: Annotated[list[Category] | None, Field(max_length=MAX_FILTER_VALUES, description=descriptions.CATEGORIES)] = None,
+    topics: Annotated[FilterValues | None, Field(description=descriptions.TOPICS)] = None,
     limit: Annotated[Limit, Field(description=descriptions.PASSAGE_LIMIT)] = DEFAULT_LIMIT,
 ) -> PassageResults:
     pagination = Pagination(page_token=1, page_size=limit * PASSAGE_OVERFETCH)
     order_by = [OrderBy(field="relevance", direction="desc")]
+    known_titles: dict[str, str] = {}
     if document_ids:
         # `search_within` ORs filters with the query, so label filters
         # would widen the search. Raise so the model knows they weren't applied.
@@ -65,6 +103,7 @@ async def search_passages(
                 "categories or topics. The documents are already chosen, "
                 "so search within them using just the query."
             )
+        known_titles = await check_documents_exist(document_ids, documents)
         results = await service.search_within(
             ranking_profile=DEFAULT_RANKING_PROFILE,
             document_ids=document_ids,
@@ -76,6 +115,7 @@ async def search_passages(
             msm=0.0,
         )
     else:
+        check_topics_exist(topics, taxonomy)
         results = await service.search(
             ranking_profile=DEFAULT_RANKING_PROFILE,
             pagination=pagination,
@@ -92,7 +132,7 @@ async def search_passages(
         )
     quotable = [passage for passage in results.results if worth_quoting(passage)]
     kept = dedupe_passages(quotable)
-    titles = await document_titles(kept[:limit], documents)
+    titles = await document_titles(kept[:limit], documents, known=known_titles)
     return PassageResults(
         results=[PassageHit.from_passage(passage, titles) for passage in kept[:limit]],
         has_more=len(kept) > limit or len(results.results) >= pagination.page_size,

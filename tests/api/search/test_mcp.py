@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 import pytest
@@ -5,15 +6,23 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from api.documents.models import LabelLink
+from api.labels.models import VespaLabel
+from api.mcp.tools import MAX_FILTER_VALUES, MAX_PAGE, MAX_QUERY_CHARS
 from api.search.models import SearchHit
 from api.search.schemas import MCPSearchResults
 from api.state import State
 from search.engines import OrderBy, Pagination, VespaError
+from tests.api.labels.storage import StubLabelStorage
 from tests.api.search.storage import StubDocumentSearchStorage
 
 
 async def _load_taxonomy(state: State) -> None:
     await state.taxonomy._refresh()
+
+
+async def _load_topic(label_storage: StubLabelStorage, state: State) -> None:
+    label_storage.add(VespaLabel(id="concept::Q1343", type="concept", value="adaptation finance"))
+    await _load_taxonomy(state)
 
 
 async def _search(mcp: Client, arguments: dict[str, Any]) -> MCPSearchResults:
@@ -78,8 +87,11 @@ async def test_searches_by_relevance_without_bolding(
 
 async def test_filters_reach_storage_without_a_principal_filter(
     document_search: StubDocumentSearchStorage,
+    label_storage: StubLabelStorage,
+    state: State,
     mcp: Client,
 ) -> None:
+    await _load_topic(label_storage, state)
     await _search(mcp, {"geographies": ["KEN"], "regions": ["Sub-Saharan Africa"], "topics": ["Q1343"]})
     filters = document_search.requests[-1].filters
     assert filters is not None
@@ -105,7 +117,8 @@ async def test_a_page_below_one_is_rejected(mcp: Client) -> None:
         await _search(mcp, {"page": 0})
 
 
-async def test_a_topic_name_points_the_model_to_search_topics(mcp: Client) -> None:
+async def test_a_topic_name_points_the_model_to_search_topics(state: State, mcp: Client) -> None:
+    await _load_taxonomy(state)
     with pytest.raises(ToolError, match="search_topics"):
         await _search(mcp, {"topics": ["adaptation"]})
 
@@ -129,3 +142,51 @@ async def test_a_vespa_failure_gets_a_fixed_message(
         await _search(mcp, {})
     assert "unavailable right now" in str(error.value)
     assert "secret" not in str(error.value)
+
+
+async def test_an_unknown_topic_id_is_rejected_not_silently_empty(document_search: StubDocumentSearchStorage, state: State, mcp: Client) -> None:
+    await _load_taxonomy(state)
+    with pytest.raises(ToolError, match="isn't a topic we have"):
+        await _search(mcp, {"topics": ["Q999999"]})
+    assert document_search.requests == []
+
+
+async def test_topics_before_the_taxonomy_loads_say_try_again(
+    document_search: StubDocumentSearchStorage,
+    mcp: Client,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with pytest.raises(ToolError, match="Try again shortly"):
+        await _search(mcp, {"topics": ["concept::Q1343"]})
+    assert document_search.requests == []
+    assert any(record.levelno == logging.ERROR and record.message.startswith("Error:") for record in caplog.records)
+
+
+@pytest.mark.parametrize("query", ["   ", "a" * (MAX_QUERY_CHARS + 1)])
+async def test_a_blank_or_overlong_query_is_rejected(document_search: StubDocumentSearchStorage, mcp: Client, query: str) -> None:
+    with pytest.raises(ToolError):
+        await _search(mcp, {"query": query})
+    assert document_search.requests == []
+
+
+# Valid values, so only the count can be what's rejected.
+@pytest.mark.parametrize(
+    ("arg", "value"),
+    [
+        ("geographies", "KEN"),
+        ("regions", "Europe & Central Asia"),
+        ("categories", "Law"),
+        ("response_areas", "Adaptation"),
+        ("topics", "concept::Q1343"),
+    ],
+)
+async def test_too_many_filter_values_is_rejected(document_search: StubDocumentSearchStorage, mcp: Client, arg: str, value: str) -> None:
+    with pytest.raises(ToolError, match="at most"):
+        await _search(mcp, {arg: [value] * (MAX_FILTER_VALUES + 1)})
+    assert document_search.requests == []
+
+
+async def test_a_page_past_the_max_is_rejected(document_search: StubDocumentSearchStorage, mcp: Client) -> None:
+    with pytest.raises(ToolError):
+        await _search(mcp, {"page": MAX_PAGE + 1})
+    assert document_search.requests == []

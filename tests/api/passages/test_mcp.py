@@ -6,12 +6,16 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from api.documents.models import DocumentMetadata
+from api.labels.models import VespaLabel
 from api.mcp.models import PassageInContext, PassageResults
+from api.mcp.tools import MAX_FILTER_VALUES, MAX_QUERY_CHARS
 from api.passages.mcp import document_titles
+from api.state import State
 from search.engines import OrderBy, VespaError
 from search.passage import Passage
 from search.vespa.passage import VespaPageBoxes, VespaPassage
 from tests.api.documents.storage import StubDocumentMetadataStorage
+from tests.api.labels.storage import StubLabelStorage
 from tests.api.passages.storage import (
     SearchRequest,
     SearchWithinRequest,
@@ -78,7 +82,12 @@ async def test_without_documents_it_searches_every_passage_by_relevance(passage_
     assert request.filters is not None and "category::category::Law::Law" in request.filters.model_dump_json()
 
 
-async def test_with_documents_it_searches_within_them_without_filters(passage_storage: StubPassageStorage, mcp: Client) -> None:
+async def test_with_documents_it_searches_within_them_without_filters(
+    passage_storage: StubPassageStorage,
+    document_metadata: StubDocumentMetadataStorage,
+    mcp: Client,
+) -> None:
+    document_metadata.add(DocumentMetadata(id="CCLW.document.1.0", type="document", root_ids=["CCLW.document.1.0"]))
     await _search(mcp, {"document_ids": ["CCLW.document.1.0"]})
     request = _last_within(passage_storage)
     assert [request.document_ids, request.filters, request.msm] == [["CCLW.document.1.0"], None, 0.0]
@@ -101,7 +110,9 @@ async def test_documents_with_topics_are_refused(mcp: Client) -> None:
     await _refused_within(mcp, {"topics": ["Q1343"]})
 
 
-async def test_topics_reach_storage(passage_storage: StubPassageStorage, mcp: Client) -> None:
+async def test_topics_reach_storage(passage_storage: StubPassageStorage, label_storage: StubLabelStorage, state: State, mcp: Client) -> None:
+    label_storage.add(VespaLabel(id="concept::Q1343", type="concept", value="adaptation finance"))
+    await state.taxonomy._refresh()
     await _search(mcp, {"topics": ["Q1343"]})
     assert "concept::Q1343" in str(_last_search(passage_storage).filters)
 
@@ -269,3 +280,56 @@ async def test_a_title_lookup_failure_surfaces(document_metadata: StubDocumentMe
     document_metadata.fail_with(VespaError("down", status_code=503))
     with pytest.raises(VespaError):
         await document_titles([Passage(document_id="d")], document_metadata)
+
+
+async def test_an_unknown_document_id_is_rejected_not_silently_empty(
+    passage_storage: StubPassageStorage,
+    document_metadata: StubDocumentMetadataStorage,
+    mcp: Client,
+) -> None:
+    document_metadata.add(DocumentMetadata(id="CCLW.document.1.0", type="document", root_ids=["CCLW.document.1.0"]))
+    with pytest.raises(ToolError, match="No document with id 'missing', 'gone'"):
+        await _search(mcp, {"document_ids": ["CCLW.document.1.0", "missing", "gone"]})
+    assert passage_storage.requests == []
+
+
+async def test_search_within_documents_looks_up_titles_once(
+    passage_storage: StubPassageStorage,
+    document_metadata: StubDocumentMetadataStorage,
+    mcp: Client,
+) -> None:
+    document_metadata.add(DocumentMetadata(id="CCLW.document.1.0", type="document", title="Climate Change Act", root_ids=["CCLW.document.1.0"]))
+    passage_storage.add(_vespa_passage("d::1", "The Act sets a target.", "CCLW.document.1.0", "CCLW.document.1.0", 1))
+    result = await _search(mcp, {"document_ids": ["CCLW.document.1.0"]})
+    # Once to check the id exists, which also gives the title.
+    assert [document_metadata.documents_requests, result.results[0].document_title] == [[["CCLW.document.1.0"]], "Climate Change Act"]
+
+
+async def test_known_titles_are_not_looked_up_again(document_metadata: StubDocumentMetadataStorage) -> None:
+    known = {"CCLW.family.1.0": "Climate Change Act"}
+    titles = await document_titles([Passage(document_id="v1", principal_id="CCLW.family.1.0")], document_metadata, known=known)
+    assert [titles, document_metadata.documents_requests] == [known, []]
+
+
+@pytest.mark.parametrize("query", ["   ", "a" * (MAX_QUERY_CHARS + 1)])
+async def test_a_blank_or_overlong_query_is_rejected(passage_storage: StubPassageStorage, mcp: Client, query: str) -> None:
+    with pytest.raises(ToolError):
+        await _search(mcp, {"query": query})
+    assert passage_storage.requests == []
+
+
+# Valid values, so only the count can be what's rejected.
+@pytest.mark.parametrize(
+    ("arg", "value"),
+    [
+        ("document_ids", "CCLW.document.1.0"),
+        ("geographies", "KEN"),
+        ("regions", "Europe & Central Asia"),
+        ("categories", "Law"),
+        ("topics", "concept::Q1343"),
+    ],
+)
+async def test_too_many_filter_values_is_rejected(passage_storage: StubPassageStorage, mcp: Client, arg: str, value: str) -> None:
+    with pytest.raises(ToolError, match="at most"):
+        await _search(mcp, {arg: [value] * (MAX_FILTER_VALUES + 1)})
+    assert passage_storage.requests == []
