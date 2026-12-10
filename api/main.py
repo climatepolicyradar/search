@@ -70,7 +70,7 @@ async def build_mcp(app: FastAPI, state: State) -> AsyncGenerator[None]:
 @asynccontextmanager
 async def production_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Lifespan context manager for startup and shutdown events."""
-    async with State.create() as state, build_mcp(app=app, state=state):
+    async with State.create(settings=settings) as state, build_mcp(app=app, state=state):
         app.state.deps = state
         yield
 
