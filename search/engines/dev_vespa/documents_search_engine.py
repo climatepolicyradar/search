@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from urllib.parse import quote
 
 import httpx2
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import TypeAdapter
 
 from search.bolding import (
     add_boldings,
@@ -47,7 +47,6 @@ from search.engines.vespa_query.query_text_modifiers import (
     _parse_query,
     _resolve_geography_aliases,
 )
-from search.engines.vespa_query.response import VespaResponse
 from search.engines.vespa_query.sorting import _ranking_overrides_for_document_order_by
 from search.log import get_logger
 from search.query_rewrites import expansion_patterns
@@ -109,20 +108,6 @@ _QUERY_LINGUISTICS_PROFILE = "passage_analysis_kstem"
 # See PR #651 for how this was chosen.
 _DEFAULT_EXACT_WEIGHT: float | None = None
 
-class VespaGroupCount(BaseModel):
-    count: int = Field(validation_alias="count()")
-
-class VespaGroup(BaseModel):
-    fields: VespaGroupCount
-    value: str
-
-class VespaGroupList(BaseModel):
-    children: list[VespaGroup] = []
-
-class VespaGroupingRoot(BaseModel):
-    children: list[VespaGroupList] = []
-
-
 @dataclass(frozen=True)
 class DocumentQuery:
     free_text: str
@@ -140,17 +125,6 @@ class DocumentSearchEngine(Protocol):
         ) -> ListResponse[Document]:
         """Search documents."""
         ...
-
-    async def label_counts(
-            self,
-            query: str | None,
-            filters: Filter | None,
-            label_types: list[str],
-            msm: float,
-        ) -> dict[str, int]:
-        """Count documents per label id, for labels of the given types."""
-        ...
-
 
 def _document_phrase_yql(count: int) -> str:
     """One phrase clause per quoted phrase, each matching title OR description OR passages."""
@@ -588,71 +562,6 @@ class DevVespaDocumentSearchEngine(DevVespaInstanceAddIn, SearchEngine[Document]
         document = Document.model_validate(source)
         document.labels = get_labels_from_vespa_response(source, fields)
         return document
-
-    async def label_counts(
-        self,
-        query: str | None,
-        filters: Filter | None,
-        label_types: list[str],
-        msm: float,
-    ) -> dict[str, int]:
-        """Count documents per label id, for labels of the given types."""
-        if not label_types:
-            return {}
-
-        document_query = self._document_query(
-            query=query,
-            filters=filters,
-            order_by=[],
-            msm=msm,
-        )
-        types = [type for type in label_types if type != "concept"]
-        branches: list[str] = []
-        fields: list[str] = []
-
-        if types:
-            fields.append("labels.id")
-            branches.append("group(labels.id) filter(in(labels.type, @types))")
-
-        if "concept" in label_types:
-            fields.append("distinct_concept_ids")
-            branches.append("group(distinct_concept_ids)")
-
-        group_branches =  [
-            f"all({branch} each(output(count())))"
-            for branch in branches
-        ]
-
-        yql = (
-            f"select {', '.join(fields)} from documents where {document_query.where} "
-            f"| all({' '.join(group_branches)})"
-        )
-
-        request_body: dict[str, Any] = {
-            **({"types": types} if types else {}),
-            **document_query.request_fields,
-            "ranking.profile": "unranked",
-            "yql": yql,
-            "hits": 0,
-        }
-
-        response = VespaResponse[VespaGroupingRoot].model_validate(
-            await aexecute_vespa_query(
-                token=self.settings.vespa_read_token,
-                endpoint=f"{self.settings.vespa_endpoint}/search",
-                request_context="documents.label_counts",
-                request_body=request_body,
-                client=self._httpx,
-            )
-        )
-        response.root.raise_if_errors("documents.label_counts")
-
-        return {
-            group.value: group.fields.count
-            for grouping_root in response.root.children or []
-            for group_list in grouping_root.children
-            for group in group_list.children
-        }
 
     def count(self, query: str) -> int:
         """Return hit count"""

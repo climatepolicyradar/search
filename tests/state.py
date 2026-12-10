@@ -43,9 +43,10 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
     )
 
     documents = StubDocumentSearchEngine()
+    document_search = StubDocumentSearchStorage()
     taxonomy = TaxonomyService(
         labels=label_service,
-        documents=documents,
+        documents=document_search,
     )
     sitemap = SitemapStorage(
         settings=TEST_SETTINGS,
@@ -57,7 +58,6 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         taxonomy=taxonomy,
     )
 
-    document_search = StubDocumentSearchStorage()
     search_service = SearchService(
         storage=document_search,
         taxonomy=taxonomy,

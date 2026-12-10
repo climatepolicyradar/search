@@ -1,8 +1,9 @@
+import re
 from typing import Any, Protocol
 
 import httpx2
 
-from api.search.models import SearchId, SearchPage, SearchResponse
+from api.search.models import GroupingRoot, SearchId, SearchPage, SearchResponse
 from api.vespa.query import QueryPart, UnsupportedFilter
 from search.engines import OrderBy, Pagination
 from search.engines.vespa_query.client import Settings, aexecute_vespa_query
@@ -148,6 +149,16 @@ class DocumentSearchStorage(Protocol):
         """Fetch the ids of the first `limit` search results, in order."""
         ...
 
+    async def label_counts(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        label_types: list[str],
+        msm: float,
+    ) -> dict[str, int]:
+        """Count matching search results per label id, for labels of the given types."""
+        ...
+
 
 class VespaDocumentSearchStorage:
     def __init__(self, settings: Settings, httpx: httpx2.AsyncClient) -> None:
@@ -234,3 +245,50 @@ class VespaDocumentSearchStorage:
         )
 
         return [hit.fields.id for hit in response.root.children or []]
+
+    async def label_counts(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        label_types: list[str],
+        msm: float,
+    ) -> dict[str, int]:
+        """Count matching search results per label id, for labels of the given types."""
+        if not label_types:
+            return {}
+
+        request_body = _request_body(
+            filters=filters,
+            query=query,
+            order_by=[],
+            msm=msm,
+        )
+
+        request_body.pop("input.query(topic_q)", None)
+        request_body.update({
+            "yql": f"{request_body['yql']} | all(group(labels.id) filter(regex(@label_types, labels.id)) each(output(count())))",
+            "label_types": f"^({'|'.join(re.escape(label_type) for label_type in label_types)})::.*",
+            "ranking.profile": "unranked",
+            "hits": 0,
+        })
+
+        response = VespaResponse[GroupingRoot].model_validate(
+            await aexecute_vespa_query(
+                endpoint=f"{self.settings.vespa_endpoint}/search",
+                token=self.settings.vespa_read_token,
+                request_context="candidate_search_result.label_counts",
+                request_body=request_body,
+                client=self._httpx,
+            )
+        )
+
+        response.root.raise_if_errors(
+            request_context="candidate_search_result.label_counts",
+        )
+
+        return {
+            group.value: group.fields.count
+            for grouping_root in response.root.children or []
+            for group_list in grouping_root.children
+            for group in group_list.children
+        }
