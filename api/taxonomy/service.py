@@ -52,6 +52,7 @@ class TaxonomyService:
         documents: DocumentSearchStorage,
     ) -> None:
         self._loaded: Loaded | None = None
+        self._tagged_topics: frozenset[str] | None = None
         self._documents = documents
         self._labels = labels
 
@@ -59,6 +60,12 @@ class TaxonomyService:
         if self._loaded is None:
             raise TaxonomyNotLoadedError()
         return self._loaded
+
+    def tagged_topics(self) -> frozenset[str]:
+        """Return the ids of the topics at least one document is tagged with."""
+        if self._tagged_topics is None:
+            raise TaxonomyNotLoadedError()
+        return self._tagged_topics
 
     def roots(self) -> list[LabelNode]:
         """Return the roots of the current taxonomy forest."""
@@ -102,6 +109,15 @@ class TaxonomyService:
             self._loaded = loaded
             span.set_attribute("taxonomy.labels", len(fetched))
             span.set_attribute("taxonomy.roots", len(loaded.roots))
+
+            counts = await self._documents.label_counts(
+                query=None,
+                filters=None,
+                label_types=["concept"],
+                msm=0.0,
+            )
+            self._tagged_topics = frozenset(topic for topic, count in counts.items() if count > 0)
+            span.set_attribute("taxonomy.tagged_topics", len(self._tagged_topics))
 
     async def _poll_once(self) -> None:
         with suppress(Exception):
