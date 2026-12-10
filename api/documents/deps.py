@@ -19,6 +19,7 @@ def _document_metadata_storage(state: StateDep) -> DocumentMetadataStorage:
 DocumentMetadataStorageDep = Annotated[
     DocumentMetadataStorage,
     Depends(_document_metadata_storage),
+    McpDepends(_document_metadata_storage),
 ]
 
 
