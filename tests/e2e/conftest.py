@@ -86,16 +86,6 @@ def vespa_app() -> Generator[Vespa, None, None]:
             shutil.rmtree(app_dir, ignore_errors=True)
 
 
-@pytest.fixture(autouse=True)
-def clean_docs(vespa_app: Vespa) -> Generator[None]:
-    """Delete all documents after each test for isolation."""
-    yield
-    vespa_app.delete_all_docs(
-        content_cluster_name="search-production",
-        schema="documents",
-    )
-
-
 @pytest.fixture(scope="session")
 def e2e_settings() -> Settings:
     return _TEST_SETTINGS
