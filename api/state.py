@@ -17,6 +17,8 @@ from api.labels.service import LabelService
 from api.labels.storage import LabelStorage, VespaLabelStorage
 from api.passages.service import PassageService
 from api.passages.storage import PassageStorage, VespaPassageStorage
+from api.search.legacy.service import LegacySearchService
+from api.search.legacy.storage import LegacyDocumentStorage, VespaLegacyDocumentStorage
 from api.search.service import SearchService
 from api.search.storage import DocumentSearchStorage, VespaDocumentSearchStorage
 from api.sitemap.storage import SitemapStorage
@@ -41,6 +43,8 @@ class State:
     download_service: DownloadService
     passage_storage: PassageStorage
     passage_service: PassageService
+    legacy_document_storage: LegacyDocumentStorage
+    legacy_search_service: LegacySearchService
 
     @classmethod
     @asynccontextmanager
@@ -112,6 +116,15 @@ class State:
                 storage=passage_storage,
             )
 
+            legacy_document_storage = VespaLegacyDocumentStorage(
+                settings=settings,
+                httpx=client,
+            )
+
+            legacy_search_service = LegacySearchService(
+                storage=legacy_document_storage,
+            )
+
             state = cls(
                 httpx=client,
                 label_storage=label_storage,
@@ -126,6 +139,8 @@ class State:
                 download_service=download_service,
                 passage_storage=passage_storage,
                 passage_service=passage_service,
+                legacy_document_storage=legacy_document_storage,
+                legacy_search_service=legacy_search_service,
             )
 
             async with state.taxonomy.run():

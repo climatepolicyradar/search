@@ -1,38 +1,22 @@
-import time
-from http import HTTPStatus
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Query
 from fastapi.responses import PlainTextResponse
 
 from api.documents.routes import router as documents_router
 from api.download.routes import router as download_router
-from api.filters import DocumentsFilterDep
 from api.geographies_taxonomy import geographies_taxonomy
 from api.health import router as health_router
 from api.labels.routes import router as labels_router
 from api.labels_taxonomy import labels_taxonomy
-from api.models import ItemResponse, SearchResponse
+from api.models import SearchResponse
 from api.passages.routes import router as passages_router
-from api.responses import ITEM_RESPONSES, SEARCH_RESPONSES
+from api.search.legacy.routes import router as legacy_router
 from api.search.routes import router as search_router
-from api.settings import settings
 from api.sitemap.routes import router as sitemap_router
-from api.state import HttpxDep
 from api.taxonomy.route import router as taxonomy_router
-from api.utils import (
-    MsmQuery,
-    documents_order_by,
-    pagination,
-)
-from search.data_in_models import Document
 from search.data_in_models import Label as DataInLabel
-from search.engines import OrderBy, Pagination
-from search.engines.dev_vespa import (
-    _DEFAULT_MSM,
-    DevVespaDocumentSearchEngine,
-)
 from search.log import get_logger
 
 logger = get_logger(__name__)
@@ -47,6 +31,7 @@ router.include_router(search_router)
 router.include_router(download_router)
 router.include_router(passages_router)
 router.include_router(labels_router)
+router.include_router(legacy_router)
 
 LLMS_TXT_PATH = Path(__file__).parent / "llms.txt"
 
@@ -59,92 +44,6 @@ def read_llms_txt() -> str:
     @see: https://llmstxt.org
     """
     return LLMS_TXT_PATH.read_text(encoding="utf-8")
-
-
-@router.get(
-    "/documents/{document_id}",
-    response_model=ItemResponse[Document],
-    responses=ITEM_RESPONSES,
-)
-async def read_document(document_id: str, httpx: HttpxDep):
-    engine = DevVespaDocumentSearchEngine(settings=settings, httpx=httpx)
-    # `VespaError` deliberately propagates: `api.main.handle_vespa_error` turns
-    # backend failure into a 503 for every route.
-    result = await engine.aget(document_id)
-    if result is None:
-        raise HTTPException(
-            status_code=HTTPStatus.NOT_FOUND, detail="Document not found"
-        )
-    return ItemResponse(data=result)
-
-
-@router.get(
-    "/documents",
-    response_model=SearchResponse[Document],
-    responses=SEARCH_RESPONSES,
-)
-async def read_documents(
-    filters: DocumentsFilterDep,
-    httpx: HttpxDep,
-    query: str | None = Query(None, description="What are you looking for?"),
-    pagination: Pagination = Depends(pagination),
-    order_by: list[OrderBy] = Depends(documents_order_by),
-    debug: bool = False,
-    bolding: bool = False,
-    msm: MsmQuery = _DEFAULT_MSM,
-):
-    start = time.perf_counter()
-    logger.info(
-        "Searching documents "
-        "(query=%r, page_token=%s, page_size=%s, debug=%s, bolding=%s, "
-        "filters_present=%s, msm=%s)",
-        query,
-        pagination.page_token,
-        pagination.page_size,
-        debug,
-        bolding,
-        filters is not None,
-        msm,
-    )
-
-    engine = DevVespaDocumentSearchEngine(
-        settings=settings, httpx=httpx, debug=debug, bolding=bolding, msm=msm
-    )
-    try:
-        results = await engine.asearch(
-            query=query, pagination=pagination, order_by=order_by, filters=filters
-        )
-    except Exception:
-        logger.exception(
-            "Error: document search request failed "
-            "(query=%r, page_token=%s, page_size=%s)",
-            query,
-            pagination.page_token,
-            pagination.page_size,
-        )
-        raise
-
-    logger.info(
-        "Success: document search request completed "
-        "(query=%r, results=%s, total_size=%s)",
-        query,
-        len(results.results),
-        results.total_size,
-    )
-
-    # TODO: pagination
-    took_ms = int((time.perf_counter() - start) * 1000)
-    return SearchResponse[Document](
-        took_ms=took_ms,
-        total_size=results.total_size,
-        page=0,
-        page_size=0,
-        total_pages=0,
-        next_page=None,
-        previous_page=None,
-        results=results.results,
-        debug_info=engine.last_debug_info if debug else None,
-    )
 
 
 @router.get("/labels-taxonomy", response_model=SearchResponse[DataInLabel])

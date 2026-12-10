@@ -8,6 +8,7 @@ from api.documents.service import DocumentService
 from api.download.service import DownloadService
 from api.labels.service import LabelService
 from api.passages.service import PassageService
+from api.search.legacy.service import LegacySearchService
 from api.search.service import SearchService
 from api.sitemap.storage import SitemapStorage
 from api.state import State
@@ -18,6 +19,7 @@ from tests.api.documents.storage import (
 )
 from tests.api.labels.storage import StubLabelStorage
 from tests.api.passages.storage import StubPassageStorage
+from tests.api.search.legacy.storage import StubLegacyDocumentStorage
 from tests.api.search.storage import StubDocumentSearchStorage
 from tests.engines.dev_vespa.stub_documents_search_engine import (
     StubDocumentSearchEngine,
@@ -74,6 +76,11 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         storage=passage_storage,
     )
 
+    legacy_document_storage = StubLegacyDocumentStorage()
+    legacy_search_service = LegacySearchService(
+        storage=legacy_document_storage,
+    )
+
     yield State(
         httpx=httpx,
         label_storage=label_storage,
@@ -88,4 +95,6 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         download_service=download_service,
         passage_storage=passage_storage,
         passage_service=passage_service,
+        legacy_document_storage=legacy_document_storage,
+        legacy_search_service=legacy_search_service,
     )

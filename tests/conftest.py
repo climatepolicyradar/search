@@ -27,6 +27,7 @@ from tests.api.documents.storage import (
 )
 from tests.api.labels.storage import StubLabelStorage
 from tests.api.passages.storage import StubPassageStorage
+from tests.api.search.legacy.storage import StubLegacyDocumentStorage
 from tests.api.search.storage import StubDocumentSearchStorage
 from tests.common_strategies import (
     document_strategy,
@@ -105,6 +106,12 @@ def document_metadata(state: State) -> StubDocumentMetadataStorage:
 def document_search(state: State) -> StubDocumentSearchStorage:
     """The storage behind document search, as the stub it is under test."""
     return cast(StubDocumentSearchStorage, state.document_search)
+
+
+@pytest.fixture(scope="function")
+def legacy_document_storage(state: State) -> StubLegacyDocumentStorage:
+    """The storage behind the legacy document routes, as the stub it is under test."""
+    return cast(StubLegacyDocumentStorage, state.legacy_document_storage)
 
 
 @pytest.fixture(scope="function")

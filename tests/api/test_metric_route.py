@@ -30,7 +30,7 @@ def forgiving_test_client(app: FastAPI) -> Generator[TestClient, None]:
 # the label Grafana expects to be bound, so one value per document ID (or per
 # scanner probe) multiplies out across the histogram buckets. 
 # @see https://app.notion.com/p/climatepolicyradar/Grafana-metrics-cardinality-spike-findings-and-actions-40c9109609a4813c9a92d2aaf57968a2?source=copy_link
-DOCUMENT_ROUTE = "/search/documents/{document_id}"
+DOCUMENT_ROUTE = "/documents/{document_id}"
 
 SCANNER_PROBES = ["/%2eenv", "/+CSCOE+/logon.html", "/elasticsearch/.env"]
 

@@ -1,56 +1,8 @@
-"""Tests for ``GET /search/documents/{document_id}``."""
-
-from collections.abc import Generator
 from http import HTTPStatus
-from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 from api.main import API_TITLE, API_VERSION
-from search.data_in_models import Document
-from search.engines import VespaError
-
-
-@pytest.fixture
-def document_engine() -> Generator[MagicMock, None]:
-    """Mock the document engine behind the document routes."""
-    with patch("api.routers.DevVespaDocumentSearchEngine") as engine_cls:
-        engine = MagicMock()
-        engine.aget = AsyncMock()
-        engine.asearch = AsyncMock()
-        engine_cls.return_value = engine
-        yield engine
-
-
-def test_get_document_returns_200_when_found(test_client: TestClient, document_engine: MagicMock) -> None:
-    document_engine.aget.return_value = Document(
-        id="doc-1",
-        title="A Climate Document",
-        description="About climate.",
-    )
-
-    response = test_client.get("/search/documents/doc-1")
-
-    assert response.status_code == HTTPStatus.OK
-    assert response.json()["data"]["id"] == "doc-1"
-    document_engine.aget.assert_called_once_with("doc-1")
-
-
-def test_get_document_returns_404_when_not_found(test_client: TestClient, document_engine: MagicMock) -> None:
-    document_engine.aget.return_value = None
-
-    response = test_client.get("/search/documents/missing-id")
-
-    assert response.status_code == HTTPStatus.NOT_FOUND
-
-
-def test_get_document_returns_503_on_vespa_error(test_client: TestClient, document_engine: MagicMock) -> None:
-    document_engine.aget.side_effect = VespaError("Vespa is down", status_code=None)
-
-    response = test_client.get("/search/documents/doc-1")
-
-    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
 
 def test_get_labels_taxonomy_returns_non_empty_list(test_client: TestClient) -> None:

@@ -10,52 +10,13 @@ logged as a success hides the outage from whoever is on call.
 """
 
 import logging
-from collections.abc import Generator
 from http import HTTPStatus
-from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from search.engines import ListResponse, VespaError
-
-
-@pytest.fixture
-def document_engine() -> Generator[MagicMock, None]:
-    """Mock the document engine used by ``/documents`` and ``/documents/{id}``."""
-    with patch("api.routers.DevVespaDocumentSearchEngine") as mock_engine_cls:
-        mock_engine = MagicMock()
-        mock_engine.last_debug_info = None
-        mock_engine.aget = AsyncMock()
-        mock_engine.asearch = AsyncMock()
-        mock_engine_cls.return_value = mock_engine
-        yield mock_engine
-
-
-def _assert_unavailable(response: httpx2.Response) -> None:
-    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
-    # A VespaError with no upstream status - no response arrived - falls back
-    # to 503. The message is passed through verbatim.
-    assert response.json()["detail"] == "Vespa is down"
-
-
-def test_get_document_returns_503(
-    test_client: TestClient,
-    document_engine: MagicMock,
-) -> None:
-    document_engine.aget.side_effect = VespaError("Vespa is down", status_code=None)
-
-    _assert_unavailable(test_client.get("/search/documents/doc-1"))
-
-
-def test_search_documents_returns_503(
-    test_client: TestClient,
-    document_engine: MagicMock,
-) -> None:
-    document_engine.asearch.side_effect = VespaError("Vespa is down", status_code=None)
-
-    _assert_unavailable(test_client.get("/search/documents", params={"query": "toxic"}))
+from search.engines import VespaError
+from tests.api.search.legacy.storage import StubLegacyDocumentStorage
 
 
 @pytest.mark.parametrize(
@@ -79,7 +40,7 @@ def test_search_documents_returns_503(
 )
 def test_the_upstream_status_maps_to_the_status_we_return(
     test_client: TestClient,
-    document_engine: MagicMock,
+    legacy_document_storage: StubLegacyDocumentStorage,
     upstream: int | None,
     expected: HTTPStatus,
 ) -> None:
@@ -89,8 +50,8 @@ def test_the_upstream_status_maps_to_the_status_we_return(
     A 4xx means we built something Vespa refused, which is a 500 to the caller.
     404 and 429 mean the same thing to both, so they pass through.
     """
-    document_engine.asearch.side_effect = VespaError(
-        "Vespa returned status [ctx]: upstream detail", status_code=upstream
+    legacy_document_storage.fail_with(
+        VespaError("Vespa returned status [ctx]: upstream detail", status_code=upstream)
     )
 
     response = test_client.get("/search/documents", params={"query": "toxic"})
@@ -101,7 +62,7 @@ def test_the_upstream_status_maps_to_the_status_we_return(
 
 def test_a_503_is_not_logged_as_a_success(
     test_client: TestClient,
-    document_engine: MagicMock,
+    legacy_document_storage: StubLegacyDocumentStorage,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """
@@ -111,7 +72,7 @@ def test_a_503_is_not_logged_as_a_success(
     grepping and error alerting - the same blind spot, one layer up, as
     answering a failed query with a 200.
     """
-    document_engine.asearch.side_effect = VespaError("Vespa is down", status_code=None)
+    legacy_document_storage.fail_with(VespaError("Vespa is down", status_code=None))
 
     with caplog.at_level(logging.INFO, logger="api.main"):
         test_client.get("/search/documents", params={"query": "toxic"})
@@ -148,13 +109,8 @@ def test_a_400_is_logged_as_rejected_not_as_an_error(
 
 def test_a_200_is_still_logged_as_a_success(
     test_client: TestClient,
-    document_engine: MagicMock,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    document_engine.asearch.return_value = ListResponse(
-        results=[], total_size=0, next_page_token=None
-    )
-
     with caplog.at_level(logging.INFO, logger="api.main"):
         response = test_client.get("/search/documents", params={"query": "toxic"})
 
@@ -167,15 +123,8 @@ def test_a_200_is_still_logged_as_a_success(
     assert lifecycle_logs[0].getMessage().startswith("Success: Request completed")
 
 
-def test_no_matches_is_still_a_200(
-    test_client: TestClient,
-    document_engine: MagicMock,
-) -> None:
+def test_no_matches_is_still_a_200(test_client: TestClient) -> None:
     """The counterpart to the above: an empty result set is a successful answer."""
-    document_engine.asearch.return_value = ListResponse(
-        results=[], total_size=0, next_page_token=None
-    )
-
     response = test_client.get("/search/documents", params={"query": "no-such-thing"})
 
     assert response.status_code == HTTPStatus.OK
