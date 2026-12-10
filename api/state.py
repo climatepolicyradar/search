@@ -19,11 +19,11 @@ from api.passages.service import PassageService
 from api.passages.storage import PassageStorage, VespaPassageStorage
 from api.search.service import SearchService
 from api.search.storage import DocumentSearchStorage, VespaDocumentSearchStorage
-from api.settings import settings
 from api.sitemap.storage import SitemapStorage
 from api.taxonomy.service import TaxonomyService
 from search.engines.dev_vespa import DevVespaDocumentSearchEngine
 from search.engines.dev_vespa.documents_search_engine import DocumentSearchEngine
+from search.engines.vespa_query.client import Settings
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,7 +44,7 @@ class State:
 
     @classmethod
     @asynccontextmanager
-    async def create(cls) -> AsyncGenerator["State", None]:
+    async def create(cls, settings: Settings) -> AsyncGenerator["State", None]:
         """
         Build the dependency tree of long-lived (not per request) application dependencies.
 
