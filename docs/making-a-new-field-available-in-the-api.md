@@ -152,14 +152,12 @@ update operation.
 
 #### The e2e test helper
 
-The e2e tests turn a test `Document` into a Vespa update with
-`_source_document_to_vespa_update` in `tests/e2e/vespa.py`. It is separate from
-the Fusion export, so the two can drift: it writes `document_source`, which the
-API reads back, and builds the other fields itself.
+The e2e tests feed rows through `VespaFeeder` in `tests/e2e/feeder.py`, which
+has one dataclass per schema with that schema's fields. It is separate from the
+Fusion export, so the two can drift.
 
-So: if an e2e test needs the new field, populate it there too. If not, leave it
-alone. Note that it has its own `_to_unix_timestamp`, which reads timezone-less
-values as local time.
+So: if an e2e test needs the new field, add it to that schema's dataclass. If
+not, leave it alone.
 
 ### 4. Deploy the schema and feeder, then re-feed
 
@@ -217,7 +215,7 @@ results by eye.
 [ ] Schema field: type, attribute / fast-search / summary chosen     (search: documents.sd)
 [ ] Added to each document-summary that returns it                   (search: documents.sd)
 [ ] Populated in the Fusion dbt models, with a unit test             (data-lake: fusion)
-[ ] E2e test helper populates it, if an e2e test needs it            (search: tests/e2e/vespa.py)
+[ ] E2e test helper populates it, if an e2e test needs it            (search: tests/e2e/feeder.py)
 [ ] Schema and feeder deployed, then re-fed and checked              (search: Prefect)
 [ ] Engine and API: sort / filter / response model, with tests       (search, separate PR)
 [ ] Frontend behind `new-search`, merged after the API is deployed   (navigator-frontend)
