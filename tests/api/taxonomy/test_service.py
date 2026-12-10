@@ -7,9 +7,7 @@ from api.labels.service import LabelService
 from api.taxonomy.service import TaxonomyNotLoadedError, TaxonomyService
 from search.engines import VespaError
 from tests.api.labels.storage import StubLabelStorage
-from tests.engines.dev_vespa.stub_documents_search_engine import (
-    StubDocumentSearchEngine,
-)
+from tests.api.search.storage import StubDocumentSearchStorage
 
 KEYWORD = VespaLabel(
     id="keyword::Flood",
@@ -24,7 +22,7 @@ VESPA_DOWN = VespaError("Vespa is down", status_code=None)
 def _service(stub: StubLabelStorage) -> TaxonomyService:
     return TaxonomyService(
         labels=LabelService(storage=stub),
-        documents=StubDocumentSearchEngine(),
+        documents=StubDocumentSearchStorage(),
     )
 
 

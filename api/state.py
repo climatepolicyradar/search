@@ -67,8 +67,13 @@ class State:
                 httpx=client,
             )
 
+            document_search = VespaDocumentSearchStorage(
+                settings=settings,
+                httpx=client,
+            )
+
             taxonomy = TaxonomyService(
-                documents=documents,
+                documents=document_search,
                 labels=label_service,
             )
 
@@ -85,11 +90,6 @@ class State:
             document_service = DocumentService(
                 storage=document_metadata,
                 taxonomy=taxonomy,
-            )
-
-            document_search = VespaDocumentSearchStorage(
-                settings=settings,
-                httpx=client,
             )
 
             search_service = SearchService(

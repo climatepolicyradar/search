@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from opentelemetry import trace
 
 from api.labels.service import LabelService
+from api.search.storage import DocumentSearchStorage
 from api.taxonomy.models import (
     LabelNode,
     TaxonomyNode,
@@ -17,7 +18,6 @@ from api.taxonomy.models import (
     taxonomy,
     tree,
 )
-from search.engines.dev_vespa.documents_search_engine import DocumentSearchEngine
 from search.engines.vespa_query.filters import Filter
 
 tracer = trace.get_tracer(__name__)
@@ -49,7 +49,7 @@ class TaxonomyService:
     def __init__(
         self,
         labels: LabelService,
-        documents: DocumentSearchEngine,
+        documents: DocumentSearchStorage,
     ) -> None:
         self._loaded: Loaded | None = None
         self._documents = documents
@@ -82,7 +82,12 @@ class TaxonomyService:
         """Return the requested label subtrees, counted over the documents `query` and `filters` match."""
         selected = select(self.roots(), patterns)
         taxonomy_types = sorted({type for node in selected for type in node.types()})
-        counts = await self._documents.label_counts(query, filters, taxonomy_types, msm)
+        counts = await self._documents.label_counts(
+            label_types=taxonomy_types,
+            filters=filters,
+            query=query,
+            msm=msm,
+        )
         return [response for node in selected if (response := node.response(counts, prune))]
 
     async def _refresh(self) -> None:

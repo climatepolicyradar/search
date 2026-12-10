@@ -13,26 +13,13 @@ class AsearchRequest:
     filters: Filter | None
 
 
-@dataclass
-class LabelCountsRequest:
-    query: str | None
-    filters: Filter | None
-    label_types: list[str]
-    msm: float
-
-
 class StubDocumentSearchEngine:
     def __init__(self) -> None:
         self.asearch_requests: list[AsearchRequest] = []
         self._asearch_responses: list[ListResponse[Document] | VespaError] = []
-        self.label_counts_requests: list[LabelCountsRequest] = []
-        self._label_counts_responses: list[dict[str, int] | VespaError] = []
 
     def add_asearch_response(self, response: ListResponse[Document] | VespaError) -> None:
         self._asearch_responses.append(response)
-
-    def add_label_counts_response(self, response: dict[str, int] | VespaError) -> None:
-        self._label_counts_responses.append(response)
 
     async def asearch(
             self,
@@ -50,27 +37,6 @@ class StubDocumentSearchEngine:
             )
         )
         match self._asearch_responses.pop(0):
-            case VespaError() as error:
-                raise error
-            case response:
-                return response
-
-    async def label_counts(
-            self,
-            query: str | None,
-            filters: Filter | None,
-            label_types: list[str],
-            msm: float,
-        ) -> dict[str, int]:
-        self.label_counts_requests.append(
-            LabelCountsRequest(
-                query=query,
-                filters=filters,
-                label_types=label_types,
-                msm=msm,
-            )
-        )
-        match self._label_counts_responses.pop(0):
             case VespaError() as error:
                 raise error
             case response:

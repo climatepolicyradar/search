@@ -24,18 +24,31 @@ class IdsRequest:
     msm: float
 
 
+@dataclass(frozen=True)
+class LabelCountsRequest:
+    query: str | None
+    filters: Filter | None
+    label_types: list[str]
+    msm: float
+
+
 class StubDocumentSearchStorage:
     def __init__(self) -> None:
         self._hits: list[SearchHit] = []
         self._error: Exception | None = None
         self.requests: list[SearchRequest] = []
         self.ids_requests: list[IdsRequest] = []
+        self.label_counts_requests: list[LabelCountsRequest] = []
+        self._label_counts: dict[str, int] = {}
 
     def add(self, *hits: SearchHit) -> None:
         self._hits.extend(hits)
 
     def fail_with(self, error: Exception) -> None:
         self._error = error
+
+    def count_labels(self, counts: dict[str, int]) -> None:
+        self._label_counts = counts
 
     async def search(
         self,
@@ -84,3 +97,22 @@ class StubDocumentSearchStorage:
         if self._error is not None:
             raise self._error
         return [hit.id for hit in self._hits[:limit]]
+
+    async def label_counts(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        label_types: list[str],
+        msm: float,
+    ) -> dict[str, int]:
+        self.label_counts_requests.append(
+            LabelCountsRequest(
+                query=query,
+                filters=filters,
+                label_types=label_types,
+                msm=msm,
+            )
+        )
+        if self._error is not None:
+            raise self._error
+        return self._label_counts
