@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_serializer
 
 
 class FieldFilter(BaseModel):
-    op: Literal["contains"]
+    op: Literal["contains", "not_contains"]
     field: str
     value: str
 
@@ -15,18 +15,33 @@ class FieldFilter(BaseModel):
         """Match `field` containing `value`."""
         return FieldFilter(op="contains", field=field, value=value)
 
+    @staticmethod
+    def not_contains(field: str, value: str) -> FieldFilter:
+        """Match `field` not containing `value`."""
+        return FieldFilter(op="not_contains", field=field, value=value)
+
+
+class PublishedDateFilter(BaseModel):
+    op: Literal["gte", "lte"]
+    field: Literal["attributes.published_date"] = "attributes.published_date"
+    key: Literal["published_date"] = "published_date"
+    value: str
+
+
+type Condition = FieldFilter | PublishedDateFilter | Filter
+
 
 class Filter(BaseModel):
     op: Literal["and", "or"]
-    filters: list[FieldFilter | Filter]
+    filters: list[Condition]
 
     @staticmethod
-    def or_(*filters: FieldFilter | Filter) -> Filter:
+    def or_(*filters: Condition) -> Filter:
         """Match any of `filters`."""
         return Filter(op="or", filters=list(filters))
 
     @staticmethod
-    def and_(*filters: FieldFilter | Filter) -> Filter:
+    def and_(*filters: Condition) -> Filter:
         """Match all of `filters`."""
         return Filter(op="and", filters=list(filters))
 

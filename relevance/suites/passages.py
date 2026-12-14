@@ -19,7 +19,7 @@ from relevance.evaluators.matches import Matches
 from relevance.evaluators.overlap import Overlap
 from relevance.evaluators.recall import Recall
 from relevance.evaluators.relative_order import RanksAbove
-from relevance.suites.documents import QueryPair, build_topic_filter
+from search.engines.dev_vespa import TOPIC_FILTER_FIELD, normalise_topic_id
 from search.passage import (
     Passage,
     looks_like_questionnaire,
@@ -27,6 +27,31 @@ from search.passage import (
     looks_like_short_heading,
     looks_like_table_of_contents,
 )
+
+
+def build_topic_filter(topics: list[str]) -> Filter | None:
+    """
+    AND the topics together into a single condition, or None if there are none.
+
+    Each topic sits in its own nested group because topics in a group would get collapsed
+    by the engine into a single `sameElement(...)`, so match nothing. See
+    `_build_filter_yql` in `search/engines/vespa_query/filters.py`.
+    """
+    if not topics:
+        return None
+    return Filter.and_(
+        *(
+            Filter.or_(
+                FieldFilter.contains(TOPIC_FILTER_FIELD, normalise_topic_id(topic))
+            )
+            for topic in topics
+        )
+    )
+
+
+class QueryPair(BaseModel):
+    query: str
+    other: str
 
 
 @dataclass
