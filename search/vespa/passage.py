@@ -4,8 +4,6 @@ Canonical typed representation of the Vespa `passages` schema.
 `VespaPassage` is used on both sides of the wire: building the outbound feed
 update (`.to_vespa_update()`) and parsing an inbound search-hit's `fields`
 dict (`VespaPassage.model_validate(fields)`). Living here rather than inside
-`passages_feed_materializer.py` keeps the query path from pulling in that
-module's S3/boto3/chunking dependencies; living here rather than inside
 `search/passage.py` keeps "Vespa wire shape" distinct from "client API shape".
 """
 
