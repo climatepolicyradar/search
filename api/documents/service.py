@@ -24,6 +24,21 @@ def _document_and_children(
     return list(seen.values())
 
 
+def _remaining(direction: Direction, paths: list[schemas.Path]) -> list[schemas.Path] | None:
+    if not (matching := [path for path in paths if path[0] == direction]):
+        return None
+    return [path[1:] for path in matching if len(path) > 1]
+
+
+def _related_rows(
+    direction: Direction,
+    row: DocumentMetadata,
+    rows_by_id: dict[str, DocumentMetadata],
+) -> list[DocumentMetadata]:
+    ids = row.parent_ids if direction == "parents" else row.child_ids
+    return [rows_by_id[related_id] for related_id in ids if related_id in rows_by_id]
+
+
 def _taxonomy_tree(
     row: DocumentMetadata,
     rows_by_id: dict[str, DocumentMetadata],
@@ -146,29 +161,43 @@ class DocumentService:
             selected=None,
         )
 
-    def _related(
+    def _children(
         self,
-        direction: Direction,
         row: DocumentMetadata,
         paths: list[schemas.Path],
         rows_by_id: dict[str, DocumentMetadata],
         selected: list[LabelNode] | None,
     ) -> list[schemas.Document] | None:
-        matching = [path for path in paths if path[0] == direction]
-        if not matching:
+        if (remaining := _remaining(direction="children", paths=paths)) is None:
             return None
 
-        ids = row.parent_ids if direction == "parents" else row.child_ids
-        remaining = [path[1:] for path in matching if len(path) > 1]
         return [
             self._document(
-                row=rows_by_id[related_id],
+                row=related,
+                paths=remaining,
                 rows_by_id=rows_by_id,
                 selected=selected,
-                paths=remaining,
             )
-            for related_id in ids
-            if related_id in rows_by_id
+            for related in _related_rows(direction="children", row=row, rows_by_id=rows_by_id)
+        ]
+
+    def _relatives(
+        self,
+        direction: Direction,
+        row: DocumentMetadata,
+        paths: list[schemas.Path],
+        rows_by_id: dict[str, DocumentMetadata],
+    ) -> list[schemas.Relative] | None:
+        if (remaining := _remaining(direction=direction, paths=paths)) is None:
+            return None
+
+        return [
+            self._relative(
+                row=related,
+                paths=remaining,
+                rows_by_id=rows_by_id,
+            )
+            for related in _related_rows(direction=direction, row=row, rows_by_id=rows_by_id)
         ]
 
     def _labels(self, row: DocumentMetadata) -> Iterator[schemas.MentionedLabel]:
@@ -189,14 +218,8 @@ class DocumentService:
                 value=event.value,
             )
 
-    def _document(
-        self,
-        row: DocumentMetadata,
-        paths: list[schemas.Path],
-        rows_by_id: dict[str, DocumentMetadata],
-        selected: list[LabelNode] | None,
-    ) -> schemas.Document:
-        return schemas.Document(
+    def _fields(self, row: DocumentMetadata) -> schemas.DocumentFields:
+        return schemas.DocumentFields(
             id=row.id,
             type=row.type,
             slug=row.slug,
@@ -209,23 +232,54 @@ class DocumentService:
             source=_source(row),
             variant=row.document_variant,
             labels=list(self._labels(row=row)),
+            events=list(self._events(row=row)),
+        )
+
+    def _document(
+        self,
+        row: DocumentMetadata,
+        paths: list[schemas.Path],
+        rows_by_id: dict[str, DocumentMetadata],
+        selected: list[LabelNode] | None,
+    ) -> schemas.Document:
+        return schemas.Document(
+            **dict(self._fields(row)),
             taxonomy=_taxonomy_tree(
                 rows_by_id=rows_by_id,
                 selected=selected,
                 row=row,
             ),
-            events=list(self._events(row=row)),
-            parents=self._related(
-                rows_by_id=rows_by_id,
+            parents=self._relatives(
                 direction="parents",
+                rows_by_id=rows_by_id,
+                paths=paths,
+                row=row,
+            ),
+            children=self._children(
+                rows_by_id=rows_by_id,
                 selected=selected,
                 paths=paths,
                 row=row,
             ),
-            children=self._related(
+        )
+
+    def _relative(
+        self,
+        row: DocumentMetadata,
+        paths: list[schemas.Path],
+        rows_by_id: dict[str, DocumentMetadata],
+    ) -> schemas.Relative:
+        return schemas.Relative(
+            **dict(self._fields(row)),
+            parents=self._relatives(
+                direction="parents",
                 rows_by_id=rows_by_id,
+                paths=paths,
+                row=row,
+            ),
+            children=self._relatives(
                 direction="children",
-                selected=selected,
+                rows_by_id=rows_by_id,
                 paths=paths,
                 row=row,
             ),

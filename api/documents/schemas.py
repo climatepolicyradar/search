@@ -67,10 +67,11 @@ class GraphQuery(BaseModel):
     taxonomy: list[str] = Field(
         default_factory=list,
         description=(
-            "Glob patterns over label paths, as for `labels:taxonomy`'s `include`. Each "
-            "returned document gets the matching label trees, counted over itself and every "
-            "document beneath it whether or not `include` reaches them, and pruned to labels "
-            "with a count. Repeatable.\n\n"
+            "Glob patterns over label paths, as for `labels:taxonomy`'s `include`. The "
+            "document, and every document reached from it through `children`, gets the "
+            "matching label trees, counted over itself and every document beneath it whether "
+            "or not `include` reaches them, and pruned to labels with a count. Documents "
+            "reached through `parents` have no `taxonomy`. Repeatable.\n\n"
             "- `**/jurisdiction::*` — the courts a case was heard in\n"
             "- `**/concept::*` — on a family, its concepts counted over its documents"
         ),
@@ -152,7 +153,7 @@ class Attribution(BaseModel):
     url: str | None
 
 
-class Document(BaseModel):
+class DocumentFields(BaseModel):
     id: str
     type: Literal["collection", "principal", "document"]
     title: str | None
@@ -165,9 +166,17 @@ class Document(BaseModel):
     attributes: DocumentAttributes | None
     attribution: Attribution | None
     labels: list[MentionedLabel]
-    taxonomy: list[TaxonomyNode] | None
     events: list[Event]
-    parents: list[Document] | None
+
+
+class Relative(DocumentFields):
+    parents: list[Relative] | None
+    children: list[Relative] | None
+
+
+class Document(DocumentFields):
+    taxonomy: list[TaxonomyNode] | None
+    parents: list[Relative] | None
     children: list[Document] | None
 
 
