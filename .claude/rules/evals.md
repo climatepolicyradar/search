@@ -4,6 +4,11 @@ paths: [relevance/**]
 
 # Search API relevance evals
 
+Rule of thumb:
+
+- If you want to assert a search property is true, make it an E2E test
+- If you want to know how well search works, make it an eval.
+
 ## Documents
 
 These evals were put together from:
@@ -28,7 +33,7 @@ Claude, so if something looks wrong it probably is.
 
 The process to obtain these judgements was as follows:
 
-### Export search terms and filters with Posthog, from old & new search.
+### Export search terms and filters with Posthog, from old & new search
 
 Searches and clicks (indicating good results) were extracted from $pageview
 events, with the following:
@@ -55,7 +60,7 @@ so `is_waf_bot` needs to be ignored between those dates.
 
 Each session was then classified with Claude sub-agents to its intent:
 
-```
+```text
 ┌──────────────────────┬──────────┐
 │        Intent        │ Searches │
 ├──────────────────────┼──────────┤
@@ -113,7 +118,7 @@ Two rubrics were used, one for known documents, one for other intents:
 
 **For other search intents:**
 
-- 3(core): An expert would put on page 1: landmark cases, current NDCs etc
+- 3(core): An expert would put on page 1: landmark cases, current ANDCs etc
 - 2 is a legitimate member document or clearly relevant, but not core.
 - 1 is marginal: A passing mention or tangential.
 
@@ -143,7 +148,7 @@ the blind verification agent's score.
 Because grading relevance had been farmed out to multiple sub-agents with quite
 vague rubrics there were lots of inconsistencies in scoring:
 
-- Some agents e.g. gave 5 random NDCs grade 3 and the rest 2.
+- Some agents e.g. gave 5 random ANDCs grade 3 and the rest 2.
 - Some penalised superseded documents, some didn't.
 - Some were much more generous than others.
 
