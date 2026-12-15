@@ -1,4 +1,5 @@
 config:
+  aws:profile: production
   aws:region: eu-west-1
   vespa_metrics:AWS_REGION: eu-west-1
   vespa_metrics:cloudwatch_namespace: vespa
