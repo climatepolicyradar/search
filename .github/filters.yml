@@ -35,3 +35,7 @@ search-k6:
 relevance:
   - relevance/infra/**
   - *shared
+
+vespa_metrics:
+  - vespa/vespa-grafana-metrics-relay/infra/**
+  - *shared
