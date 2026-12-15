@@ -170,6 +170,7 @@ elif stack != "review":
     bucket = s3.Bucket(
         "search-bucket",
         bucket=f"cpr-{stack}-search",
+        opts=pulumi.ResourceOptions(protect=True),
     )
 
     bucket_versioning = s3.BucketVersioning(
