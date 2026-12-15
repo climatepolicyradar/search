@@ -1,0 +1,6 @@
+name: vespa-archive-access
+runtime:
+  name: python
+  options:
+    toolchain: uv
+description: IAM role for Vespa Cloud archive access
