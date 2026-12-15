@@ -1,11 +1,11 @@
-"""Vespa Cloud Archive Access Infrastructure.
+"""
+Vespa Cloud Archive Access Infrastructure.
 
 This module creates an IAM role for accessing Vespa Cloud archive S3 buckets.
 """
 
 import pulumi  # pyright: ignore[reportMissingImports]
 from pulumi import Config  # pyright: ignore[reportMissingImports]
-
 from vespa_archive_access_role import VespaArchiveAccessRole
 
 # Get configuration from Pulumi ESC and stack config

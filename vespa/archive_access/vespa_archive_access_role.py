@@ -7,7 +7,8 @@ import pulumi_aws as aws  # type: ignore
 
 
 class VespaArchiveAccessRole(pulumi.ComponentResource):
-    """A component resource for creating Vespa Cloud archive access IAM role.
+    """
+    A component resource for creating Vespa Cloud archive access IAM role.
 
     This role provides access to Vespa Cloud archive S3 buckets across all environments
     with the official Vespa-provided policy including S3 and KMS permissions.
