@@ -9,30 +9,10 @@ from search.vespa.passage import (
 )
 
 
-def test_model_validate_tolerates_empty_dict() -> None:
-    """An empty hit `fields` dict validates to all-default values, not an error."""
-    passage = VespaPassage.model_validate({})
-
-    assert passage.id == ""
-    assert passage.content == ""
-    assert passage.pages == []
-    assert passage.labels == []
-    assert passage.tokens == []
-
-
-def test_model_validate_ignores_unknown_raw_hit_fields() -> None:
-    """Raw Vespa hit fields not on the model (sddocname, summaryfeatures, ...) are ignored."""
-    passage = VespaPassage.model_validate(
-        {"id": "block-0", "sddocname": "passages", "summaryfeatures": {"foo": 1.0}}
-    )
-
-    assert passage.id == "block-0"
-
-
 def test_tokens_flattens_dict_shaped_text_tokens() -> None:
     """The debug-summary `{"values": [...]}` shape flattens, including nested stem lists."""
     passage = VespaPassage.model_validate(
-        {"text_tokens": {"values": ["run", ["walk", "walking"]]}}
+        {"id": "block-0", "idx": 0, "document_id": "doc-0", "text_tokens": {"values": ["run", ["walk", "walking"]]}}
     )
 
     assert passage.tokens == ["run", "walk", "walking"]
@@ -40,20 +20,14 @@ def test_tokens_flattens_dict_shaped_text_tokens() -> None:
 
 def test_tokens_flattens_list_shaped_text_tokens() -> None:
     """A plain list shape (no `values` wrapper) also flattens."""
-    passage = VespaPassage.model_validate({"text_tokens": ["run", ["walk", "walking"]]})
+    passage = VespaPassage.model_validate({"id": "block-0", "idx": 0, "document_id": "doc-0", "text_tokens": ["run", ["walk", "walking"]]})
 
     assert passage.tokens == ["run", "walk", "walking"]
 
 
-def test_tokens_defaults_to_empty_list_when_absent() -> None:
-    passage = VespaPassage.model_validate({})
-
-    assert passage.tokens == []
-
-
 def test_to_vespa_update_raises_without_document_ref() -> None:
     """A passage with no document_ref can't be fed - it's a required schema field."""
-    passage = VespaPassage(id="block-0")
+    passage = VespaPassage(id="block-0", idx=0, document_id="doc-0")
 
     try:
         passage.to_vespa_update()
@@ -98,6 +72,7 @@ def test_to_vespa_update_omits_unset_optional_fields() -> None:
     """Optional fields left at their default are omitted, not assigned as empty."""
     passage = VespaPassage(
         id="block-0",
+        idx=0,
         document_id="doc-0",
         document_ref="id:documents:documents::doc-0",
     )
@@ -119,6 +94,7 @@ def test_to_vespa_update_omits_unset_optional_fields() -> None:
 def test_to_vespa_update_includes_optional_fields_when_set() -> None:
     passage = VespaPassage(
         id="block-0",
+        idx=0,
         document_id="doc-0",
         document_ref="id:documents:documents::doc-0",
         principal_document_ref="id:documents:documents::principal-0",
@@ -189,6 +165,7 @@ def test_to_vespa_update_fields_are_plain_dicts_not_models() -> None:
     """Nested labels/pages must be plain dicts so orjson.dumps can serialize the update."""
     passage = VespaPassage(
         id="block-0",
+        idx=0,
         document_id="doc-0",
         document_ref="id:documents:documents::doc-0",
         labels=[

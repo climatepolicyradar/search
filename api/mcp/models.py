@@ -11,65 +11,13 @@ from typing import Self
 
 from pydantic import BaseModel
 
-from api.mcp.filters import PRINCIPAL_LABEL_ID
-from api.mcp.text import ShortText, Unescaped, cut, unescape
-from search.data_in_models import Document
+from api.mcp.text import Unescaped, cut, unescape
 from search.label import LabelSearchResult
 from search.passage import Passage
 
 PASSAGE_TEXT_MAX_CHARS = 1500
 # Enough for the model to recognise a topic; some have hundreds.
 ALTERNATIVE_NAMES_MAX = 5
-
-
-class DocumentDetail(BaseModel):
-    """
-    One document looked up by id.
-
-    search_documents only returns Principals, so only a lookup needs to say
-    whether this is a law's Principal or one of its versions.
-    """
-
-    id: str
-    title: str
-    description: ShortText | None
-    # Countries and subdivisions. World Bank regions are kept apart because
-    # they're noise for most questions.
-    geographies: list[str]
-    regions: list[str]
-    categories: list[str]
-    # Not parsed, so a malformed date reaches the model rather than vanishing.
-    published_date: str | None
-    is_principal: bool
-
-    @classmethod
-    def from_document(cls, document: Document) -> Self:
-        """Trim a document and say whether it's a Principal."""
-        published_date = document.attributes.get("published_date")
-        return cls(
-            id=document.id,
-            title=document.title,
-            description=document.description,
-            geographies=[
-                label.value.value
-                for label in document.labels
-                if label.type == "geography" and label.value.type != "region"
-            ],
-            regions=[
-                label.value.value
-                for label in document.labels
-                if label.type == "geography" and label.value.type == "region"
-            ],
-            categories=[
-                label.value.value
-                for label in document.labels
-                if label.type == "category"
-            ],
-            published_date=published_date if isinstance(published_date, str) else None,
-            is_principal=any(
-                label.value.id == PRINCIPAL_LABEL_ID for label in document.labels
-            ),
-        )
 
 
 class PassageHit(BaseModel):

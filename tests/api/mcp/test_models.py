@@ -1,7 +1,6 @@
 from api.mcp.models import (
     ALTERNATIVE_NAMES_MAX,
     PASSAGE_TEXT_MAX_CHARS,
-    DocumentDetail,
     PassageHit,
     TopicHit,
 )
@@ -30,60 +29,6 @@ def make_document(**overrides) -> Document:
         "attributes": {"published_date": "2023-10-23T00:00:00Z"},
     }
     return Document(**(fields | overrides))
-
-
-def test_document_detail_keeps_what_the_model_needs():
-    hit = DocumentDetail.from_document(make_document())
-
-    assert hit.id == "CCLW.document.1.0"
-    assert hit.title == "Climate Change Act"
-    assert hit.description == "An act about climate change."
-    assert hit.geographies == ["Germany"]
-    assert hit.regions == ["Europe & Central Asia"]
-    assert hit.categories == ["Law"]
-    assert hit.published_date == "2023-10-23T00:00:00Z"
-
-
-def test_document_detail_drops_relationships_and_passages():
-    assert set(DocumentDetail.model_fields) == {
-        "id",
-        "title",
-        "description",
-        "geographies",
-        "regions",
-        "categories",
-        "published_date",
-        "is_principal",
-    }
-
-
-def test_missing_description_stays_none():
-    assert (
-        DocumentDetail.from_document(make_document(description=None)).description is None
-    )
-
-
-def test_missing_published_date_is_none():
-    assert (
-        DocumentDetail.from_document(make_document(attributes={})).published_date is None
-    )
-
-
-def test_principal_is_flagged():
-    document = make_document(labels=[label("status", "status", "Principal")])
-
-    assert DocumentDetail.from_document(document).is_principal is True
-
-
-def test_a_version_is_not_flagged_as_principal():
-    assert DocumentDetail.from_document(make_document()).is_principal is False
-
-
-def test_label_type_alone_does_not_count_as_a_geography():
-    # `_label_values` reads the relationship type, as `api/download.py` does.
-    document = make_document(labels=[label("related", "geography", "France")])
-
-    assert DocumentDetail.from_document(document).geographies == []
 
 
 def test_passage_hit_keeps_what_the_model_needs():

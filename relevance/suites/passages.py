@@ -91,15 +91,18 @@ class PassageQuery(BaseModel):
     query: str
     topics: list[str] = []
     document_id: str | None = None
+    principal_id: str | None = None
     page_size: int = 20
 
     def filters(self) -> Filter | None:
-        """Vespa filter for the query's topics and document, or None."""
+        """Vespa filter for the query's topics, document and principal, or None."""
         conditions: list[FieldFilter | Filter] = []
         if topic_filter := build_topic_filter(self.topics):
             conditions.append(topic_filter)
         if self.document_id is not None:
             conditions.append(FieldFilter.contains("document_id", self.document_id))
+        if self.principal_id is not None:
+            conditions.append(FieldFilter.contains("principal_id", self.principal_id))
         if not conditions:
             return None
         return Filter.and_(*conditions)
@@ -212,6 +215,82 @@ dataset.add_case(
             pattern=r"(?is)\A(?!.*gga)(?=.*\bglobal\b)(?=.*\bgoal\b)(?=.*\badaptation\b)",
             k=700,
             all_or_any="any",
+        ),
+    ],
+)
+
+# Query rewrites pull against each other: an expansion that finds "NbS" also finds
+# NBS meaning something else. Each case is scoped to one document, where a stray
+# match is visible; corpus-wide it ranks far below the top k.
+
+# problem - no rule expands nature-based solutions to NbS (documents.sr).
+# solution - None. Not expected to pass.
+dataset.add_case(
+    # Spatial Data Provenance Guidelines for Nature-Based Solutions (NbS)
+    name="nature-based solutions in UNFCCC.non-party.1716.0",
+    inputs=PassageQuery(
+        query="nature-based solutions",
+        document_id="UNFCCC.non-party.1716.0",
+    ),
+    metadata={"category": "query rewrites"},
+    evaluators=[
+        # Some results should only say NbS
+        PassageMatches(
+            pattern=r"(?is)\A(?!.*\b(nature|based|solutions?)\b).*\bnbs\b",
+            k=20,
+            all_or_any="any",
+        ),
+    ],
+)
+
+dataset.add_case(
+    # Update of the Belgian National Energy and Climate Plan 2021-2030 (NECP 2025)
+    name="nature-based solutions in CCLW.document.i00009638.n0000",
+    inputs=PassageQuery(
+        query="nature-based solutions",
+        document_id="CCLW.document.i00009638.n0000",
+    ),
+    metadata={"category": "query rewrites"},
+    evaluators=[
+        # Should not match 'NB', or the words apart
+        PassageMatches(
+            pattern=r"(?i)\bnature\W+based\W+solutions?\b|\bnbs\b",
+            k=20,
+        ),
+    ],
+)
+
+dataset.add_case(
+    # First Action Plan of the National Biodiversity Strategy 2030 (NBS 2030), Germany
+    name="nature-based solutions in UNFCCC.document.i00004983.n0000",
+    inputs=PassageQuery(
+        query="nature-based solutions",
+        document_id="UNFCCC.document.i00004983.n0000",
+    ),
+    metadata={"category": "query rewrites"},
+    evaluators=[
+        # Should not match NBS meaning something else
+        PassageMatches(
+            pattern=r"(?i)\bnature\W+based\W+solutions?\b",
+            k=5,
+        ),
+    ],
+)
+
+# 'et' should not fire the ETS acronym rule
+dataset.add_case(
+    # Emma Johanna Kiehm, et al. v. State of Brandenburg
+    name="et al in Sabin.family.14620.0",
+    inputs=PassageQuery(
+        query="et al",
+        principal_id="Sabin.family.14620.0",
+        page_size=50,
+    ),
+    metadata={"category": "query rewrites"},
+    evaluators=[
+        PassageMatches(
+            pattern=r"(?i)\b(et|al)\b",
+            k=50,
         ),
     ],
 )
@@ -926,6 +1005,15 @@ comparisons.add_case(
     evaluators=[Overlap(k=50, threshold=0.8)],
 )
 
+# problem - the index keeps "NDC's" as its own word.
+# solution - strip possessives in the index profiles (reindex). Not expected to pass.
+comparisons.add_case(
+    name="NDC's",
+    inputs=QueryPair(query="NDC's", other="NDC"),
+    metadata={"category": "possessives"},
+    evaluators=[Overlap(k=20, threshold=0.8)],
+)
+
 
 def run_pair(
     client: SearchClient,
@@ -954,7 +1042,7 @@ class PassagesWithinQuery(BaseModel):
     document_ids: list[str]
     msm: float = 0.0
     page_size: int = 20
-    rank_profile: str | None = None
+    rank_profile: str
 
 
 within = Dataset[PassagesWithinQuery, SearchResponse[Passage], dict[str, str]](
@@ -972,6 +1060,7 @@ within.add_case(
         query="deforestation",
         topics=["Q1651"],  # target
         document_ids=["CCLW.family.9737.0"],
+        rank_profile="bm25_topic_boost",
     ),
     metadata={"category": "topic_concept_conjunction"},
     evaluators=[

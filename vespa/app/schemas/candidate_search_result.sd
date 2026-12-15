@@ -416,6 +416,10 @@ schema candidate_search_result {
         summary labels {}
     }
 
+    document-summary ids {
+        summary id {}
+    }
+
     document-summary search-exact inherits search {
         summary title_not_stemmed {}
         summary description_not_stemmed {}

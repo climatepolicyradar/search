@@ -10,11 +10,9 @@ from api.search.schemas import MCPSearchResults
 from api.state import State
 from search.engines import OrderBy, Pagination, VespaError
 from tests.api.search.storage import StubDocumentSearchStorage
-from tests.engines.dev_vespa.stub_labels_search_engine import StubLabelSearchEngine
 
 
-async def _load_taxonomy(state: State, labels: StubLabelSearchEngine) -> None:
-    labels.add_all_labels_response([])
+async def _load_taxonomy(state: State) -> None:
     await state.taxonomy._refresh()
 
 
@@ -25,11 +23,10 @@ async def _search(mcp: Client, arguments: dict[str, Any]) -> MCPSearchResults:
 
 async def test_labels_are_split_into_geographies_regions_and_categories(
     document_search: StubDocumentSearchStorage,
-    labels: StubLabelSearchEngine,
     state: State,
     mcp: Client,
 ) -> None:
-    await _load_taxonomy(state, labels)
+    await _load_taxonomy(state)
     links = [
         LabelLink(id="subdivision::KE-01", relationship="geography"),
         LabelLink(id="country::KEN", relationship="geography"),
@@ -46,11 +43,10 @@ async def test_labels_are_split_into_geographies_regions_and_categories(
 
 async def test_a_country_linked_by_another_relationship_is_not_a_geography(
     document_search: StubDocumentSearchStorage,
-    labels: StubLabelSearchEngine,
     state: State,
     mcp: Client,
 ) -> None:
-    await _load_taxonomy(state, labels)
+    await _load_taxonomy(state)
     link = LabelLink(id="country::KEN", relationship="concept")
     document_search.add(SearchHit(id="a", type="principal", labels=[link]))
     assert (await _search(mcp, {})).results[0].geographies == []

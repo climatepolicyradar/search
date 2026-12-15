@@ -60,7 +60,7 @@ def test_from_vespa_passage_leaves_text_alone_when_bolding_is_off() -> None:
     response came from the document itself and must survive untouched.
     """
     vespa_passage = VespaPassage.model_validate(
-        {"id": "tb-0", "content": "a <hi>literal</hi> tag", "document_id": "doc-0"}
+        {"id": "tb-0", "idx": 0, "content": "a <hi>literal</hi> tag", "document_id": "doc-0"}
     )
 
     passage = Passage.from_vespa_passage(vespa_passage)
@@ -74,6 +74,7 @@ def test_from_vespa_passage_strips_tags_and_records_spans_when_bolding_is_on() -
     vespa_passage = VespaPassage.model_validate(
         {
             "id": "tb-0",
+            "idx": 0,
             "content": "The <hi>carbon</hi> budget for crude <hi>emissions</hi>.",
             "document_id": "doc-0",
         }
@@ -138,6 +139,7 @@ def test_from_vespa_passage_merges_exact_bolding() -> None:
     vespa_passage = VespaPassage.model_validate(
         {
             "id": "tb-0",
+            "idx": 0,
             "content": "<hi>Brazil</hi> plans a carbon tax.",
             "content_not_stemmed": "Brazil plans a <hi>carbon</hi> <hi>tax</hi>.",
             "document_id": "doc-0",
@@ -155,6 +157,7 @@ def test_from_vespa_passage_bolds_acronym_expansions() -> None:
     vespa_passage = VespaPassage.model_validate(
         {
             "id": "tb-0",
+            "idx": 0,
             "content": "Launched carbon capture and storage (<hi>CCS</hi>) pilot",
             "document_id": "doc-0",
         }
@@ -174,6 +177,7 @@ def test_from_vespa_passage_skips_acronym_expansions_when_bolding_is_off() -> No
     vespa_passage = VespaPassage.model_validate(
         {
             "id": "tb-0",
+            "idx": 0,
             "content": "Launched carbon capture and storage (CCS) pilot",
             "document_id": "doc-0",
         }

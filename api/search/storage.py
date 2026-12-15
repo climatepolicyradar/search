@@ -1,10 +1,10 @@
-import hashlib
-from dataclasses import dataclass
+import re
 from typing import Any, Protocol
 
 import httpx2
 
-from api.search.models import SearchPage, SearchResponse
+from api.search.models import GroupingRoot, SearchId, SearchPage, SearchResponse
+from api.vespa.query import QueryPart, UnsupportedFilter
 from search.engines import OrderBy, Pagination
 from search.engines.vespa_query.client import Settings, aexecute_vespa_query
 from search.engines.vespa_query.filters import (
@@ -19,36 +19,7 @@ from search.engines.vespa_query.query_text_modifiers import (
     _parse_query,
     _resolve_geography_aliases,
 )
-
-
-class UnsupportedFilter(Exception):
-    def __init__(self, field: str) -> None:
-        super().__init__(f"filtering on {field!r} is not supported")
-        self.field = field
-
-
-@dataclass(frozen=True)
-class QueryPart:
-    clause: str
-    parameters: dict[str, Any]
-
-    @classmethod
-    def of(cls, template: str, value: str | int) -> "QueryPart":
-        """Put `value` into `template`'s `{}` as a parameter named after the value."""
-        name = "p" + hashlib.sha256(str(value).encode()).hexdigest()[:16]
-        return cls(clause=template.format(f"@{name}"), parameters={name: value})
-
-    @classmethod
-    def join(cls, op: str, parts: list["QueryPart"]) -> "QueryPart":
-        """Combine `parts` with `op`, bracketed, keeping every part's parameters."""
-        return cls(
-            clause="(" + f" {op} ".join(part.clause for part in parts) + ")",
-            parameters={name: value for part in parts for name, value in part.parameters.items()},
-        )
-
-    def wrap(self, template: str) -> "QueryPart":
-        """Put this clause into `template`'s `{}`, keeping its parameters."""
-        return QueryPart(clause=template.format(self.clause), parameters=self.parameters)
+from search.engines.vespa_query.response import VespaHit, VespaResponse
 
 
 def _where(node: Filter | AttributesCondition | FieldFilter) -> QueryPart | None:
@@ -119,6 +90,41 @@ def _phrase(index: int, phrase: str) -> QueryPart:
     )
 
 
+def _request_body(
+    query: str | None,
+    filters: Filter | None,
+    order_by: list[OrderBy],
+    msm: float,
+) -> dict[str, Any]:
+    parsed = _parse_query(query)
+    parts = [_free_text(parsed.free_text)] if parsed.free_text else []
+    parts.extend(_phrase(index=index, phrase=phrase) for index, phrase in enumerate(parsed.phrases))
+    sort = _sort(order_by)
+
+    request_body: dict[str, Any] = {
+        "ranking.profile": "bm25-title-geo",
+        "input.query(title_weight)": 2.0,
+        "model.language": "en",
+        "timeout": "5s",
+    }
+
+    if parsed.free_text and msm > 0.0:
+        request_body["input.query(msm)"] = msm
+
+    if filters is not None and (where := _where(filters)) is not None:
+        parts.append(where)
+
+    if (topic_ids := _topic_ids_from_filters(filters)) and not sort:
+        request_body["input.query(topic_q)"] = dict.fromkeys(topic_ids, 1.0)
+
+    condition = QueryPart.join("and", parts) if parts else QueryPart(clause="true", parameters={})
+    request_body.update(condition.parameters)
+    request_body.update(sort)
+
+    request_body["yql"] = f"select * from candidate_search_result where {condition.clause}"
+    return request_body
+
+
 class DocumentSearchStorage(Protocol):
     async def search(
         self,
@@ -130,6 +136,27 @@ class DocumentSearchStorage(Protocol):
         bolding: bool,
     ) -> SearchPage:
         """Fetch one page of search results matching the query and filters."""
+        ...
+
+    async def ids(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        order_by: list[OrderBy],
+        limit: int,
+        msm: float,
+    ) -> list[str]:
+        """Fetch the ids of the first `limit` search results, in order."""
+        ...
+
+    async def label_counts(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        label_types: list[str],
+        msm: float,
+    ) -> dict[str, int]:
+        """Count matching search results per label id, for labels of the given types."""
         ...
 
 
@@ -148,36 +175,19 @@ class VespaDocumentSearchStorage:
         bolding: bool,
     ) -> SearchPage:
         """Fetch one page of search results matching the query and filters."""
-        parsed = _parse_query(query)
-        parts = [_free_text(parsed.free_text)] if parsed.free_text else []
-        parts.extend(_phrase(index=index, phrase=phrase) for index, phrase in enumerate(parsed.phrases))
-        sort = _sort(order_by)
+        request_body = _request_body(
+            order_by=order_by,
+            filters=filters,
+            query=query,
+            msm=msm,
+        )
 
-        request_body: dict[str, Any] = {
-            "presentation.summary": "search-exact" if bolding and parsed.phrases else "search",
+        request_body.update({
+            "presentation.summary": "search-exact" if bolding and _parse_query(query).phrases else "search",
             "offset": (pagination.page_token - 1) * pagination.page_size,
-            "ranking.profile": "bm25-title-geo",
-            "input.query(title_weight)": 2.0,
             "presentation.bolding": bolding,
             "hits": pagination.page_size,
-            "model.language": "en",
-            "timeout": "5s",
-        }
-
-        if parsed.free_text and msm > 0.0:
-            request_body["input.query(msm)"] = msm
-
-        if filters is not None and (where := _where(filters)) is not None:
-            parts.append(where)
-
-        if (topic_ids := _topic_ids_from_filters(filters)) and not sort:
-            request_body["input.query(topic_q)"] = dict.fromkeys(topic_ids, 1.0)
-
-        condition = QueryPart.join("and", parts) if parts else QueryPart(clause="true", parameters={})
-        request_body.update(condition.parameters)
-        request_body.update(sort)
-
-        request_body["yql"] = f"select * from candidate_search_result where {condition.clause}"
+        })
 
         response = SearchResponse.model_validate(
             await aexecute_vespa_query(
@@ -197,3 +207,88 @@ class VespaDocumentSearchStorage:
             total_size=response.root.fields.total_count,
             hits=[hit.fields for hit in response.root.children or []],
         )
+
+    async def ids(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        order_by: list[OrderBy],
+        limit: int,
+        msm: float,
+    ) -> list[str]:
+        """Fetch the ids of the first `limit` search results, in order."""
+        request_body = _request_body(
+            order_by=order_by,
+            filters=filters,
+            query=query,
+            msm=msm,
+        )
+
+        request_body.update({
+            "presentation.summary": "ids",
+            "presentation.bolding": False,
+            "hits": limit,
+        })
+
+        response = VespaResponse[VespaHit[SearchId]].model_validate(
+            await aexecute_vespa_query(
+                endpoint=f"{self.settings.vespa_endpoint}/search",
+                token=self.settings.vespa_read_token,
+                request_context="candidate_search_result.ids",
+                request_body=request_body,
+                client=self._httpx,
+            )
+        )
+
+        response.root.raise_if_errors(
+            request_context="candidate_search_result.ids",
+        )
+
+        return [hit.fields.id for hit in response.root.children or []]
+
+    async def label_counts(
+        self,
+        query: str | None,
+        filters: Filter | None,
+        label_types: list[str],
+        msm: float,
+    ) -> dict[str, int]:
+        """Count matching search results per label id, for labels of the given types."""
+        if not label_types:
+            return {}
+
+        request_body = _request_body(
+            filters=filters,
+            query=query,
+            order_by=[],
+            msm=msm,
+        )
+
+        request_body.pop("input.query(topic_q)", None)
+        request_body.update({
+            "yql": f"{request_body['yql']} | all(group(labels.id) filter(regex(@label_types, labels.id)) each(output(count())))",
+            "label_types": f"^({'|'.join(re.escape(label_type) for label_type in label_types)})::.*",
+            "ranking.profile": "unranked",
+            "hits": 0,
+        })
+
+        response = VespaResponse[GroupingRoot].model_validate(
+            await aexecute_vespa_query(
+                endpoint=f"{self.settings.vespa_endpoint}/search",
+                token=self.settings.vespa_read_token,
+                request_context="candidate_search_result.label_counts",
+                request_body=request_body,
+                client=self._httpx,
+            )
+        )
+
+        response.root.raise_if_errors(
+            request_context="candidate_search_result.label_counts",
+        )
+
+        return {
+            group.value: group.fields.count
+            for grouping_root in response.root.children or []
+            for group_list in grouping_root.children
+            for group in group_list.children
+        }

@@ -23,6 +23,10 @@ class MockHandler:
     def add_error(self, error: Exception) -> None:
         self._outcomes.append(error)
 
+    @property
+    def last_request(self) -> httpx2.Request:
+        return self._requests[-1]
+
     def last_json(self) -> dict[str, Any]:
         return json.loads(self._requests[-1].read())
 

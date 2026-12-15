@@ -74,13 +74,12 @@ lint:
       commands:
         - output: sarif
           success_codes: [0, 2]
-          run: typos ${target} --format sarif
+          run: typos --config ${workspace}/.trunk/configs/_typos.toml ${target} --format sarif
           read_output_from: stdout
 
   ignore:
     - linters: [typos]
       paths:
-        - relevance_tests/**
         - relevance/**
         # ISO 3166-1/3166-2 country and subdivision codes were being corrected from
         # (CAF, LSO, NAM, SOM, SUR, ...) => (CAFE, ALSO, NAME, SOME, SURE, ...)

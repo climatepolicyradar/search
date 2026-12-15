@@ -5,6 +5,9 @@ import httpx2
 from pydantic import AnyHttpUrl
 
 from api.documents.service import DocumentService
+from api.download.service import DownloadService
+from api.labels.service import LabelService
+from api.passages.service import PassageService
 from api.search.service import SearchService
 from api.sitemap.storage import SitemapStorage
 from api.state import State
@@ -13,11 +16,12 @@ from search.engines.vespa_query.client import Settings
 from tests.api.documents.storage import (
     StubDocumentMetadataStorage,
 )
+from tests.api.labels.storage import StubLabelStorage
+from tests.api.passages.storage import StubPassageStorage
 from tests.api.search.storage import StubDocumentSearchStorage
 from tests.engines.dev_vespa.stub_documents_search_engine import (
     StubDocumentSearchEngine,
 )
-from tests.engines.dev_vespa.stub_labels_search_engine import StubLabelSearchEngine
 
 TEST_SETTINGS = Settings(
     vespa_endpoint=AnyHttpUrl("http://localhost:8080"),
@@ -33,11 +37,16 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
     By default everything is stubbed, so e.g. service level tests should
     have their own fixture that creates a real instance backed by its deps.
     """
-    labels = StubLabelSearchEngine()
+    label_storage = StubLabelStorage()
+    label_service = LabelService(
+        storage=label_storage,
+    )
+
     documents = StubDocumentSearchEngine()
+    document_search = StubDocumentSearchStorage()
     taxonomy = TaxonomyService(
-        labels=labels,
-        documents=documents,
+        labels=label_service,
+        documents=document_search,
     )
     sitemap = SitemapStorage(
         settings=TEST_SETTINGS,
@@ -49,15 +58,26 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         taxonomy=taxonomy,
     )
 
-    document_search = StubDocumentSearchStorage()
     search_service = SearchService(
         storage=document_search,
         taxonomy=taxonomy,
     )
 
+    download_service = DownloadService(
+        search=document_search,
+        documents=document_metadata,
+        taxonomy=taxonomy,
+    )
+
+    passage_storage = StubPassageStorage()
+    passage_service = PassageService(
+        storage=passage_storage,
+    )
+
     yield State(
         httpx=httpx,
-        labels=labels,
+        label_storage=label_storage,
+        label_service=label_service,
         documents=documents,
         taxonomy=taxonomy,
         sitemap=sitemap,
@@ -65,4 +85,7 @@ async def stub_state(httpx: httpx2.AsyncClient) -> AsyncGenerator[State, None]:
         document_service=document_service,
         document_search=document_search,
         search_service=search_service,
+        download_service=download_service,
+        passage_storage=passage_storage,
+        passage_service=passage_service,
     )

@@ -12,8 +12,20 @@ class DocumentMetadataStorage(Protocol):
         """Fetch one displayable document by slug, or None when there is no such document."""
         ...
 
+    async def get(self, document_id: str) -> DocumentMetadata | None:
+        """Fetch one displayable document by id, or None when there is no such document."""
+        ...
+
     async def graph(self, root_ids: list[str]) -> list[DocumentMetadata]:
         """Fetch every displayable document in the trees under the given roots."""
+        ...
+
+    async def documents(self, ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch the displayable documents with the given ids."""
+        ...
+
+    async def parents(self, child_ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch every displayable document that has one of the given ids as a child."""
         ...
 
 
@@ -55,6 +67,21 @@ class VespaDocumentMetadataStorage:
         )
         return documents[0] if documents else None
 
+    async def get(self, document_id: str) -> DocumentMetadata | None:
+        """Fetch one displayable document by id, or None when there is no such document."""
+        documents = await self._query(
+            request_context="document_metadata.get",
+            request_body={
+                "yql": 'select * from document_metadata where id in (@ids) and !(type contains "document" and status contains "created")',
+                "presentation.summary": "search",
+                "ranking.profile": "unranked",
+                "ids": [document_id],
+                "timeout": "5s",
+                "hits": 1,
+            },
+        )
+        return documents[0] if documents else None
+
     async def graph(self, root_ids: list[str]) -> list[DocumentMetadata]:
         """Fetch every displayable document in the trees under the given roots."""
         return await self._query(
@@ -69,5 +96,39 @@ class VespaDocumentMetadataStorage:
                 "root_ids": root_ids,
                 "timeout": "5s",
                 "hits": 500,
+            },
+        )
+
+    async def documents(self, ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch the displayable documents with the given ids."""
+        return await self._query(
+            request_context="document_metadata.documents",
+            request_body={
+                "yql": (
+                    "select * from document_metadata "
+                    'where id in (@ids) and !(type contains "document" and status contains "created")'
+                ),
+                "presentation.summary": "search",
+                "ranking.profile": "unranked",
+                "hits": len(ids),
+                "timeout": "5s",
+                "ids": ids,
+            },
+        )
+
+    async def parents(self, child_ids: list[str]) -> list[DocumentMetadata]:
+        """Fetch every displayable document that has one of the given ids as a child."""
+        return await self._query(
+            request_context="document_metadata.parents",
+            request_body={
+                "yql": (
+                    "select * from document_metadata "
+                    'where child_ids in (@child_ids) and !(type contains "document" and status contains "created")'
+                ),
+                "presentation.summary": "search",
+                "ranking.profile": "unranked",
+                "child_ids": child_ids,
+                "timeout": "5s",
+                "hits": 5000,
             },
         )

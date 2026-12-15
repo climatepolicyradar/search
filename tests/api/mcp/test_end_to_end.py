@@ -1,14 +1,15 @@
 """
-A real tool call through the mounted app, with only Vespa mocked.
+A real tool call through the mounted app, over the stub `State`.
 
-The other MCP tests patch the engines, so they can't catch the wiring between
-the lifespan, the shared `State` and the engine deps, or the ranking the
-engines are built with.
+The tool tests use an in-memory client, so they can't catch the wiring between
+the lifespan, the mounted MCP and the shared `State`, or the ranking the tools
+search with.
 """
 
 import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import cast
 
 import httpx2
 import pytest
@@ -16,11 +17,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.main import MCP_PATH, build_mcp, create_app
+from api.passages.storage import DEFAULT_RANKING_PROFILE
 from api.settings import settings
-from search.engines.dev_vespa.passages_search_engine import (
-    DEFAULT_PASSAGE_RANK_PROFILE,
-)
-from tests.http import MockHandler
+from tests.api.passages.storage import StubPassageStorage
 from tests.state import stub_state
 
 
@@ -63,14 +62,11 @@ def call_tool(client: TestClient, tool: str, arguments: dict) -> dict:
     return json.loads(data)
 
 
-def test_tool_call_reaches_vespa_through_the_shared_client_with_rest_ranking(
-    mcp_client: TestClient, handler: MockHandler
-):
-    handler.add_response({"root": {"children": []}})
-
+def test_tool_call_reaches_the_shared_state_with_rest_ranking(mcp_client: TestClient) -> None:
     with mcp_client as client:
         message = call_tool(client, "search_passages", {"query": "adaptation"})
+        storage = cast(StubPassageStorage, cast(FastAPI, client.app).state.deps.passage_storage)
 
     assert message["result"]["isError"] is False
     assert message["result"]["structuredContent"]["results"] == []
-    assert handler.last_json()["ranking.profile"] == DEFAULT_PASSAGE_RANK_PROFILE
+    assert [request.ranking_profile for request in storage.requests] == [DEFAULT_RANKING_PROFILE]

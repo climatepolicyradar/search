@@ -5,7 +5,8 @@ from typing import Any
 import httpx2
 import pytest
 
-from api.search.storage import UnsupportedFilter, VespaDocumentSearchStorage
+from api.search.storage import VespaDocumentSearchStorage
+from api.vespa.query import UnsupportedFilter
 from search.engines import OrderBy, Pagination
 from search.engines.vespa_query.filters import Filter
 from tests.http import MockHandler
@@ -113,3 +114,34 @@ async def test_a_sort_switches_to_the_unranked_profile(
 ) -> None:
     body = await _request(storage, handler, None, [OrderBy(field="attributes.published_date", direction="desc")])
     assert [body["ranking.profile"], body["ranking.sorting"]] == ["unranked", "-missing(published_date,last)"]
+
+
+async def test_ids_asks_for_the_ids_summary_with_the_search_query(
+    storage: VespaDocumentSearchStorage,
+    handler: MockHandler,
+) -> None:
+    handler.add_response({"root": {"children": [{"fields": {"id": "a"}}, {"fields": {"id": "b"}}]}})
+    ids = await storage.ids(query="flood", filters=None, order_by=[], limit=500, msm=0.7)
+    request = handler.last_json()
+    assert [ids, request["presentation.summary"], request["hits"], request["input.query(msm)"], request["ranking.profile"]] == [["a", "b"], "ids", 500, 0.7, "bm25-title-geo"]
+
+
+async def test_label_counts_groups_label_ids_of_the_given_types(
+    storage: VespaDocumentSearchStorage,
+    handler: MockHandler,
+) -> None:
+    groups = [{"value": "country::KEN", "fields": {"count()": 3}}, {"value": "region::SSF", "fields": {"count()": 5}}]
+    handler.add_response({"root": {"children": [{"children": [{"children": groups}]}]}})
+    counts = await storage.label_counts(query="flood", filters=None, label_types=["country", "region"], msm=0.7)
+    request = handler.last_json()
+    assert counts == {"country::KEN": 3, "region::SSF": 5}
+    assert request["yql"].endswith("| all(group(labels.id) filter(regex(@label_types, labels.id)) each(output(count())))")
+    assert [request["label_types"], request["ranking.profile"], request["hits"], request["input.query(msm)"]] == ["^(country|region)::.*", "unranked", 0, 0.7]
+
+
+async def test_label_counts_asks_vespa_nothing_without_types(
+    storage: VespaDocumentSearchStorage,
+    handler: MockHandler,
+) -> None:
+    counts = await storage.label_counts(query=None, filters=None, label_types=[], msm=0.0)
+    assert [counts, handler.request_count] == [{}, 0]

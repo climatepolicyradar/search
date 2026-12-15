@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.types import Lifespan
 
-from api.download import BaseUrlRequired
+from api.download.schemas import BaseUrlRequired
 from api.errors import vespa_error_status
 from api.health import router as health_router
 from api.mcp.server import build_server
@@ -21,11 +21,11 @@ from api.observability.src.api import (
     TelemetryConfig,
 )
 from api.routers import router
-from api.search.storage import UnsupportedFilter
 from api.search_metrics import SearchMetrics
 from api.settings import settings
 from api.state import State
 from api.taxonomy.service import TaxonomyNotLoadedError
+from api.vespa.query import UnsupportedFilter
 from search.engines import VespaError
 from search.log import get_logger
 
@@ -70,7 +70,7 @@ async def build_mcp(app: FastAPI, state: State) -> AsyncGenerator[None]:
 @asynccontextmanager
 async def production_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Lifespan context manager for startup and shutdown events."""
-    async with State.create() as state, build_mcp(app=app, state=state):
+    async with State.create(settings=settings) as state, build_mcp(app=app, state=state):
         app.state.deps = state
         yield
 
@@ -138,7 +138,7 @@ async def handle_base_url_required(request: Request, _exc: BaseUrlRequired) -> J
 
 
 async def handle_unsupported_filter(request: Request, exc: UnsupportedFilter) -> JSONResponse:
-    """Reject a search filtering on a field the candidate_search_result schema can't filter on."""
+    """Reject a search filtering on a field its schema can't filter on."""
     logger.warning(
         "Rejected: unsupported filter field=%r method=%s path=%s",
         exc.field,

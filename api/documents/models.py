@@ -37,6 +37,8 @@ class DocumentMetadata(ByNameModel):
     action_taken: str | None = None
     case_number: str | None = None
     case_status: str | None = None
+    core_object: str | None = None
+    original_case_name: str | None = None
     provider_id: int | None = None
     project_id: str | None = None
     project_url: str | None = None

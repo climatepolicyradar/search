@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from urllib.parse import quote
 
 import httpx2
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import TypeAdapter
 
 from search.bolding import (
     add_boldings,
@@ -46,11 +46,6 @@ from search.engines.vespa_query.query_text_modifiers import (
     _normalize_currency_symbols,
     _parse_query,
     _resolve_geography_aliases,
-)
-from search.engines.vespa_query.response import (
-    ByNameModel,
-    VespaHit,
-    VespaResponse,
 )
 from search.engines.vespa_query.sorting import _ranking_overrides_for_document_order_by
 from search.log import get_logger
@@ -113,51 +108,6 @@ _QUERY_LINGUISTICS_PROFILE = "passage_analysis_kstem"
 # See PR #651 for how this was chosen.
 _DEFAULT_EXACT_WEIGHT: float | None = None
 
-class VespaGroupCount(BaseModel):
-    count: int = Field(validation_alias="count()")
-
-class VespaGroup(BaseModel):
-    fields: VespaGroupCount
-    value: str
-
-class VespaGroupList(BaseModel):
-    children: list[VespaGroup] = []
-
-class VespaGroupingRoot(BaseModel):
-    children: list[VespaGroupList] = []
-
-
-class CollectionReference(ByNameModel):
-    description: str | None = Field(default=None, validation_alias="description_attribute")
-    title: str | None = Field(default=None, validation_alias="title_attribute")
-    slug: str | None = Field(default=None, validation_alias="deprecated_slug")
-    id: str
-
-
-class ExportLabel(BaseModel):
-    relationship: str | None = None
-    type: str
-    value: str
-
-
-class ExportDocument(ByNameModel):
-    id: str
-    title: str | None = Field(default=None, validation_alias="title_attribute")
-    description: str | None = Field(default=None, validation_alias="description_attribute")
-    slug: str | None = Field(default=None, validation_alias="deprecated_slug")
-    principal_id: str | None = None
-    collection_id: str | None = None
-    labels: list[ExportLabel] = []
-    attributes_string: dict[str, str] = {}
-    attributes_double: dict[str, float] = {}
-    attributes_boolean: dict[str, bool] = {}
-
-
-class ExportRow(BaseModel):
-    document: ExportDocument
-    collection: CollectionReference | None = None
-
-
 @dataclass(frozen=True)
 class DocumentQuery:
     free_text: str
@@ -175,35 +125,6 @@ class DocumentSearchEngine(Protocol):
         ) -> ListResponse[Document]:
         """Search documents."""
         ...
-
-    async def collection_references(
-            self,
-            document_ids: list[str],
-        ) -> dict[str, CollectionReference]:
-        """Resolve collection references for the given document ids."""
-        ...
-
-    async def export(
-            self,
-            query: str | None,
-            limit: int,
-            order_by: list[OrderBy],
-            filters: Filter | None = None,
-            resolve_collections: bool = True,
-        ) -> list[ExportRow]:
-        """Fetch documents for a CSV export, read entirely from attributes."""
-        ...
-
-    async def label_counts(
-            self,
-            query: str | None,
-            filters: Filter | None,
-            label_types: list[str],
-            msm: float,
-        ) -> dict[str, int]:
-        """Count documents per label id, for labels of the given types."""
-        ...
-
 
 def _document_phrase_yql(count: int) -> str:
     """One phrase clause per quoted phrase, each matching title OR description OR passages."""
@@ -464,104 +385,6 @@ class DevVespaDocumentSearchEngine(DevVespaInstanceAddIn, SearchEngine[Document]
             )
         )
 
-    async def collection_references(
-        self,
-        document_ids: list[str]
-    ) -> dict[str, CollectionReference]:
-        """
-        Fetch collection references for the given document IDs
-
-        This does technically fetch any document but I named it for its use,
-        there isn't really a reason to call this outside the CSV downloads.
-        """
-        return {
-            hit.fields.id: hit.fields
-            for hit in VespaResponse[VespaHit[CollectionReference]].model_validate(
-                await aexecute_vespa_query(
-                    endpoint=f"{self.settings.vespa_endpoint}/search",
-                    token=self.settings.vespa_read_token,
-                    request_context="descriptions",
-                    client=self._httpx,
-                    request_body={
-                        "yql": "select * from documents where id in (@ids)",
-                        "ranking.profile": "unranked",
-                        "presentation.summary": "collection-reference",
-                        "ids": document_ids,
-                    },
-                )
-            ).root.children or []
-        }
-
-    async def export(
-        self,
-        query: str | None,
-        limit: int,
-        order_by: list[OrderBy],
-        filters: Filter | None = None,
-        resolve_collections: bool = True,
-    ) -> list[ExportRow]:
-        """
-        Fetch documents for a CSV export, read entirely from attributes.
-
-        `asearch` answers from the `search` document summary, which is backed by
-        disk: every hit loads the whole document row, passages included. Nothing
-        a CSV column reads needs that, so this reads the `csv` summary class
-        instead, and resolves each row's collection from `principal_id` rather
-        than walking `document_source`.
-        """
-        document_query = self._document_query(query, filters, order_by)
-
-        request_body: dict[str, Any] = {
-            "yql": f"select * from sources documents where {document_query.where}",
-            "hits": limit,
-            "presentation.summary": "csv",
-            **document_query.request_fields,
-        }
-
-        documents = [
-            hit.fields
-            for hit in VespaResponse[VespaHit[ExportDocument]].model_validate(
-                await aexecute_vespa_query(
-                    endpoint=f"{self.settings.vespa_endpoint}/search",
-                    token=self.settings.vespa_read_token,
-                    request_context="documents.export",
-                    request_body=request_body,
-                    client=self._httpx,
-                )
-            ).root.children or []
-        ]
-
-        collections = (
-            await self._export_collections(documents) if resolve_collections else {}
-        )
-
-        return [
-            ExportRow(document=document, collection=collections.get(document.id))
-            for document in documents
-        ]
-
-    async def _export_collections(
-        self,
-        documents: list[ExportDocument],
-    ) -> dict[str, CollectionReference]:
-        collection_id_of: dict[str, str] = {
-            document.id: document.collection_id
-            for document in documents
-            if document.collection_id
-        }
-
-        if not collection_id_of:
-            return {}
-
-        references = await self.collection_references(
-            list(dict.fromkeys(collection_id_of.values())),
-        )
-        return {
-            document_id: references[collection_id]
-            for document_id, collection_id in collection_id_of.items()
-            if collection_id in references
-        }
-
     async def asearch(
         self,
         query: str | None,
@@ -739,71 +562,6 @@ class DevVespaDocumentSearchEngine(DevVespaInstanceAddIn, SearchEngine[Document]
         document = Document.model_validate(source)
         document.labels = get_labels_from_vespa_response(source, fields)
         return document
-
-    async def label_counts(
-        self,
-        query: str | None,
-        filters: Filter | None,
-        label_types: list[str],
-        msm: float,
-    ) -> dict[str, int]:
-        """Count documents per label id, for labels of the given types."""
-        if not label_types:
-            return {}
-
-        document_query = self._document_query(
-            query=query,
-            filters=filters,
-            order_by=[],
-            msm=msm,
-        )
-        types = [type for type in label_types if type != "concept"]
-        branches: list[str] = []
-        fields: list[str] = []
-
-        if types:
-            fields.append("labels.id")
-            branches.append("group(labels.id) filter(in(labels.type, @types))")
-
-        if "concept" in label_types:
-            fields.append("distinct_concept_ids")
-            branches.append("group(distinct_concept_ids)")
-
-        group_branches =  [
-            f"all({branch} each(output(count())))"
-            for branch in branches
-        ]
-
-        yql = (
-            f"select {', '.join(fields)} from documents where {document_query.where} "
-            f"| all({' '.join(group_branches)})"
-        )
-
-        request_body: dict[str, Any] = {
-            **({"types": types} if types else {}),
-            **document_query.request_fields,
-            "ranking.profile": "unranked",
-            "yql": yql,
-            "hits": 0,
-        }
-
-        response = VespaResponse[VespaGroupingRoot].model_validate(
-            await aexecute_vespa_query(
-                token=self.settings.vespa_read_token,
-                endpoint=f"{self.settings.vespa_endpoint}/search",
-                request_context="documents.label_counts",
-                request_body=request_body,
-                client=self._httpx,
-            )
-        )
-        response.root.raise_if_errors("documents.label_counts")
-
-        return {
-            group.value: group.fields.count
-            for grouping_root in response.root.children or []
-            for group_list in grouping_root.children
-            for group in group_list.children
-        }
 
     def count(self, query: str) -> int:
         """Return hit count"""

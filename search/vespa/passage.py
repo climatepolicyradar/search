@@ -102,8 +102,8 @@ class VespaPassage(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    id: str = ""
-    idx: int = 0
+    id: str
+    idx: int
     language: str = ""
     content: str = ""
     looks_like_short_heading: bool = False
@@ -111,7 +111,7 @@ class VespaPassage(BaseModel):
     looks_like_reference_list: bool = False
     is_page_header_or_footer: bool = False
     looks_like_demoted_section: bool = False
-    document_id: str = ""
+    document_id: str
     document_ref: str | None = None
     principal_document_ref: str | None = None
     content_type: str = ""

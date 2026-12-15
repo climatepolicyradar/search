@@ -19,6 +19,10 @@ class SearchHit(ByNameModel):
     description_not_stemmed: str | None = None
 
 
+class SearchId(ByNameModel):
+    id: str
+
+
 class SearchTotals(BaseModel):
     total_count: int = Field(validation_alias="totalCount")
 
@@ -34,3 +38,20 @@ class SearchResponse(BaseModel):
 class SearchPage(BaseModel):
     hits: list[SearchHit]
     total_size: int
+
+
+class GroupCount(BaseModel):
+    count: int = Field(validation_alias="count()")
+
+
+class Group(BaseModel):
+    fields: GroupCount
+    value: str
+
+
+class GroupList(BaseModel):
+    children: list[Group] = Field(default_factory=list)
+
+
+class GroupingRoot(BaseModel):
+    children: list[GroupList] = Field(default_factory=list)

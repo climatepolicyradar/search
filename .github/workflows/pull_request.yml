@@ -27,7 +27,6 @@ jobs:
             run-test:
               - 'api/**'
               - 'relevance/**'
-              - 'relevance_tests/**'
               - 'scripts/vespa_rules/**'
               - 'search/**'
               - 'tests/**'

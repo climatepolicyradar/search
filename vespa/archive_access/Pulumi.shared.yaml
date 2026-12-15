@@ -1,0 +1,7 @@
+environment:
+  - vespa-archive-access/shared
+config:
+  vespa-archive-access:vespaAccountId:
+    secure: AAABAArlXKh9ttc2RLyBGSOofMPjKkV1C7dz58ba1CtRdoJs1L12llTJVU8=
+  aws:allowedAccountIds:
+    - secure: AAABADChh+xp0UapqGpC/VaRGwrAaFyHFTAQ03b8rewjc87HcuKXYZsKA40=

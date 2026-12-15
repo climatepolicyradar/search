@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -14,6 +15,7 @@ from pydantic import (
 )
 
 from api.documents.models import Direction
+from api.mcp.text import ShortText
 from api.taxonomy.models import TaxonomyNode
 
 
@@ -65,10 +67,11 @@ class GraphQuery(BaseModel):
     taxonomy: list[str] = Field(
         default_factory=list,
         description=(
-            "Glob patterns over label paths, as for `labels:taxonomy`'s `include`. Each "
-            "returned document gets the matching label trees, counted over itself and every "
-            "document beneath it whether or not `include` reaches them, and pruned to labels "
-            "with a count. Repeatable.\n\n"
+            "Glob patterns over label paths, as for `labels:taxonomy`'s `include`. The "
+            "document, and every document reached from it through `children`, gets the "
+            "matching label trees, counted over itself and every document beneath it whether "
+            "or not `include` reaches them, and pruned to labels with a count. Documents "
+            "reached through `parents` have no `taxonomy`. Repeatable.\n\n"
             "- `**/jurisdiction::*` — the courts a case was heard in\n"
             "- `**/concept::*` — on a family, its concepts counted over its documents"
         ),
@@ -130,6 +133,10 @@ class Label(BaseModel):
     relationship: str
 
 
+def label_values(labels: Sequence[Label], relationship: str, types: set[str]) -> list[str]:
+    return [label.value for label in labels if label.relationship == relationship and label.type in types]
+
+
 class MentionedLabel(Label):
     mention_count: int | None
 
@@ -146,7 +153,7 @@ class Attribution(BaseModel):
     url: str | None
 
 
-class Document(BaseModel):
+class DocumentFields(BaseModel):
     id: str
     type: Literal["collection", "principal", "document"]
     title: str | None
@@ -159,9 +166,40 @@ class Document(BaseModel):
     attributes: DocumentAttributes | None
     attribution: Attribution | None
     labels: list[MentionedLabel]
-    taxonomy: list[TaxonomyNode] | None
     events: list[Event]
-    parents: list[Document] | None
+
+
+class Relative(DocumentFields):
+    parents: list[Relative] | None
+    children: list[Relative] | None
+
+
+class Document(DocumentFields):
+    taxonomy: list[TaxonomyNode] | None
+    parents: list[Relative] | None
     children: list[Document] | None
 
 
+class MCPDocument(BaseModel):
+    id: str
+    title: str | None
+    description: ShortText | None
+    geographies: list[str]
+    regions: list[str]
+    categories: list[str]
+    published_date: str | None
+    is_principal: bool
+
+    @classmethod
+    def from_document(cls, document: Document) -> Self:
+        """Trim a document to what a model needs, and say whether it's a Principal."""
+        return cls(
+            published_date=None if document.published_date is None else document.published_date.date().isoformat(),
+            geographies=label_values(document.labels, "geography", {"country", "subdivision"}),
+            categories=label_values(document.labels, "category", {"category"}),
+            regions=label_values(document.labels, "geography", {"region"}),
+            is_principal=document.type == "principal",
+            description=document.description,
+            title=document.title,
+            id=document.id,
+        )

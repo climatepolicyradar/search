@@ -24,9 +24,6 @@ from search.engines.dev_vespa.documents_search_engine import (
     DevVespaDocumentSearchEngine,
     DevVespaPrincipalDocumentSearchEngine,
 )
-from search.engines.dev_vespa.labels_search_engine import (
-    DevVespaLabelSearchEngine,
-)
 from search.engines.dev_vespa.passages_search_engine import (
     DevVespaPassageSearchEngine,
 )
@@ -59,7 +56,6 @@ __all__ = [
     "AttributesCondition",
     "DOCUMENT_SORT_API_FIELDS",
     "DevVespaDocumentSearchEngine",
-    "DevVespaLabelSearchEngine",
     "DevVespaPassageSearchEngine",
     "DevVespaPrincipalDocumentSearchEngine",
     "Condition",

@@ -43,7 +43,7 @@ change will be deployed to production search.
 
 ## Known side effects
 
-The `query rewrites` relevance cases in `relevance_tests/` pin the trade-offs
+The `query rewrites` relevance cases in `relevance/suites/` pin the trade-offs
 rules make. Some are expected to fail. Read them before adding a rule.
 
 - **Triggers match on stems.** Triggers and query words are stemmed with KStem

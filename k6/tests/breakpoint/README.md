@@ -87,7 +87,7 @@ distinct queries, so its hit rate will be materially lower and origin will see a
 much larger share than 10-15%. Quantifying that is the one thing that would firm
 up the launch verdict: replay a realistic query mix in `CACHE_MODE=realistic`
 and measure the actual hit rate. The ~102 real production-shaped terms in
-`relevance_tests/` are the obvious corpus for it.
+`relevance/suites/` are the obvious corpus for it.
 
 ## Next run
 

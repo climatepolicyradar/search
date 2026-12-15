@@ -206,7 +206,7 @@ tempo.instrumentHTTP({
 // Caveat worth knowing when reading the results: 5 distinct terms keep their
 // posting lists (and, for /passages, its from-disk debug-summary) in the
 // content nodes' page cache, so disk I/O is understated versus real traffic.
-// relevance_tests/ holds ~102 real production-shaped terms if a more
+// relevance/suites/ holds ~102 real production-shaped terms if a more
 // cache-hostile run is wanted later — swapping them in is an edit to this
 // array and nothing else.
 const QUERIES = [

@@ -67,7 +67,6 @@ REGION_IDS = {
 # Passages only see their document's labels as exact `{type}::{id}::{value}`
 # strings, so a label stored under a second name won't match.
 PASSAGE_DOCUMENT_LABELS_FIELD = "labels_type_id_value_attribute"
-PRINCIPAL_LABEL_ID = "status::Principal"
 PUBLISHED_DATE_FIELD = "attributes.published_date"
 
 COUNTRY_NAMES = {
