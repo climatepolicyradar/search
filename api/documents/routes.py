@@ -25,7 +25,7 @@ async def read_document_graph(
     Fetches a document by slug.
 
     `include` adds the parents and children its paths reach,
-    and `taxonomy` adds the label trees its patterns match.
+    and `taxonomy` adds the label trees its patterns match to it and its children.
     """
     document = await service.document(
         taxonomy=query.taxonomy,
