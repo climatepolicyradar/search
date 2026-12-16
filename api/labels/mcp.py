@@ -6,7 +6,7 @@ from pydantic import Field
 from api.labels.deps import LabelServiceDep
 from api.mcp import descriptions
 from api.mcp.models import TopicHit, TopicResults
-from api.mcp.tools import DEFAULT_LIMIT, READ_ONLY, Limit
+from api.mcp.tools import DEFAULT_LIMIT, READ_ONLY, Limit, SearchQuery
 from api.taxonomy.deps import TaxonomyServiceDep
 from search.engines import Pagination
 from search.engines.vespa_query.filters import FieldFilter, Filter
@@ -16,7 +16,7 @@ from search.engines.vespa_query.filters import FieldFilter, Filter
 async def search_topics(
     service: LabelServiceDep,
     taxonomy: TaxonomyServiceDep,
-    query: Annotated[str, Field(description=descriptions.TOPIC_QUERY)],
+    query: Annotated[SearchQuery, Field(description=descriptions.TOPIC_QUERY)],
     limit: Annotated[Limit, Field(description=descriptions.TOPIC_LIMIT)] = DEFAULT_LIMIT,
 ) -> TopicResults:
     tagged = taxonomy.tagged_topics()
