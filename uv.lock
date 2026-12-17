@@ -3305,7 +3305,7 @@ dev = [
     { name = "pydantic-evals", specifier = ">=2.78.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
-    { name = "wandb", extras = ["eval-table"], specifier = ">=0.31.2" },
+    { name = "wandb", extras = ["eval-table"], specifier = ">=0.31.3" },
 ]
 research = [
     { name = "openpyxl", specifier = ">=3.1.5" },
