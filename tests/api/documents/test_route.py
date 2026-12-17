@@ -1,7 +1,15 @@
+from collections.abc import Sequence
+
 from fastapi.testclient import TestClient
 
 from api.documents.models import DocumentMetadata, MentionedLabelLink
-from api.documents.schemas import CDNSource, Document, ExternalSource, GraphQuery
+from api.documents.schemas import (
+    CDNSource,
+    Document,
+    DocumentFields,
+    ExternalSource,
+    GraphQuery,
+)
 from api.labels.models import VespaLabel, VespaLabelRelationship
 from api.models import ItemResponse
 from api.state import State
@@ -83,7 +91,7 @@ def _graph(client: TestClient, slug: str, query: GraphQuery) -> Document:
     return get(client, f"/search/documents/{slug}:graph", query, ItemResponse[Document]).data
 
 
-def _ids(documents: list[Document]) -> list[str]:
+def _ids(documents: Sequence[DocumentFields]) -> list[str]:
     return [document.id for document in documents]
 
 
@@ -249,6 +257,21 @@ async def test_each_returned_node_counts_its_own_subtree(
     assert document.children is not None
     assert _counts(document.taxonomy)["concept::Q2"] == 2
     assert [_counts(child.taxonomy)["concept::Q2"] for child in document.children] == [1, 1]
+
+
+async def test_documents_reached_through_parents_have_no_taxonomy(
+    document_metadata: StubDocumentMetadataStorage,
+    label_storage: StubLabelStorage,
+    state: State,
+    test_client: TestClient,
+) -> None:
+    await _load(state, label_storage)
+    _family(document_metadata, document_labels=[CHILD_CONCEPT_LINK])
+    params = {"include": "parents.children", "taxonomy": CONCEPTS}
+    data = test_client.get("/search/documents/document_1:graph", params=params).json()["data"]
+    assert data["taxonomy"] is not None
+    assert "taxonomy" not in data["parents"][0]
+    assert "taxonomy" not in data["parents"][0]["children"][0]
 
 
 async def test_a_label_repeated_on_one_document_counts_once(

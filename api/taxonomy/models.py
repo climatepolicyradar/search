@@ -1,6 +1,7 @@
 import fnmatch
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import PurePosixPath
 
 from pydantic import BaseModel
@@ -74,6 +75,17 @@ class LabelNode:
         """Does a label with the given ID appear anywhere in this subtree?"""
         return self.id == child_id or any(child.has_child(child_id) for child in self.children)
 
+    @cached_property
+    def subtree_ids(self) -> frozenset[str]:
+        """
+        Every label id beneath this node, worked out once per node.
+
+        A copy made by `select` shares its original's set, which may hold ids the copy
+        pruned away. That only stops `response` skipping a subtree it could have, never
+        makes it skip one with a count, and keeps the sets from being rebuilt per request.
+        """
+        return frozenset({self.id}).union(*(child.subtree_ids for child in self.children))
+
     def response(self, counts: dict[str, int], prune: bool = False) -> TaxonomyNode | None:
         """
         Convert this subtree to the API response model, counted from `counts`.
@@ -81,6 +93,9 @@ class LabelNode:
         With `prune`, subtrees with no documents in them are left out, and None
         is returned if that is the whole subtree.
         """
+        if prune and counts.keys().isdisjoint(self.subtree_ids):
+            return None
+
         count = counts.get(self.id, 0)
         children = [response for child in self.children if (response := child.response(counts, prune))]
 
@@ -175,7 +190,7 @@ def _walk(node: LabelNode, suffixes: set[Suffix]) -> LabelNode | None:
     if not any(matches) and not children:
         return None
 
-    return LabelNode(
+    kept = LabelNode(
         id=node.id,
         type=node.type,
         value=node.value,
@@ -184,6 +199,8 @@ def _walk(node: LabelNode, suffixes: set[Suffix]) -> LabelNode | None:
         description=node.description,
         alternative_labels=node.alternative_labels,
     )
+    kept.subtree_ids = node.subtree_ids
+    return kept
 
 
 def select(

@@ -21,6 +21,7 @@ on:
           - search-k6
           - search-observability
           - relevance
+          - vespa_metrics
         required: true
       stack:
         description: Stack to deploy, which is also the GitHub environment

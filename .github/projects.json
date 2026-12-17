@@ -22,5 +22,11 @@
     "work-dir": "relevance/infra",
     "stacks": ["production"],
     "aws": false
+  },
+  {
+    "project": "vespa_metrics",
+    "work-dir": "vespa/vespa-grafana-metrics-relay/infra",
+    "stacks": ["production"],
+    "aws": true
   }
 ]
