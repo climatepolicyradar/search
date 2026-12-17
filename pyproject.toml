@@ -5,25 +5,25 @@ description = "Tests for measuring the relevance of our search results"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-  "boto3>=1.44.18",
+  "boto3>=1.44.23",
   "fastapi[standard]>=0.165.1",
-  "httpx2>=2.17.2",
-  "posthog>=8.11.2",
+  "httpx2>=2.18.1",
+  "posthog>=8.16.1",
   # @related: PREFECT_VERSION
   # This should match the Dockerfiles using prefect as that's what we deploy to prefect
   # which can cause unexpected results.
-  "prefect[slack]==3.9.6",
+  "prefect[slack]==3.9.8",
   "pydantic>=2.14.4",
   "pydantic-settings>=2.16.4",
   "python-dotenv>=1.2.4",
-  "pyvespa>=1.2.11",
+  "pyvespa>=1.2.12",
   "requests>=2.34.2",
   "rich>=15.0.0",
   "typer>=0.29.3",
-  "uvicorn>=0.55.0",
+  "uvicorn>=0.56.0",
   "components>=1.0.5",
   "polyfactory>=3.5.0",
-  "opentelemetry-api>=1.45.3,<2.0.0",
+  "opentelemetry-api>=1.46.1,<2.0.0",
   "opentelemetry-distro>=0.59b0",
   "opentelemetry-exporter-otlp>=1.45.3,<2.0.0",
   "opentelemetry-instrumentation-fastapi>=0.62b1",
@@ -33,28 +33,28 @@ dependencies = [
   "opentelemetry-instrumentation-requests>=0.59b0",
   "opentelemetry-instrumentation-httpx>=0.59b0",
   "pyright>=1.1.414",
-  "moto>=5.2.6",
+  "moto>=5.2.7",
   "wandb>=0.31.3",
   "pandas>=3.1.2",
-  "scikit-learn>=1.9.1",
-  "fastmcp>=4.2.6",
+  "scikit-learn>=1.10.0",
+  "fastmcp>=4.2.9",
   "pycountry>=26.2.16",
 ]
 
 [dependency-groups]
-research = ["snowflake-connector-python>=5.2.0", "openpyxl>=3.1.5"]
+research = ["snowflake-connector-python>=5.4.0", "openpyxl>=3.1.5"]
 dev = [
-  "pulumi-aws>=7.55.0,<8.0.0",
+  "pulumi-aws>=7.56.0,<8.0.0",
   "pulumi-docker>=5.3.0,<6.0.0",
   "pulumi-docker-build>=0.0.23,<1.0.0",
   "pulumi-pulumiservice>=1.10.1",
-  "pulumi>=3.279.0,<4.0.0",
+  "pulumi>=3.280.0,<4.0.0",
   "pytest>=9.2.0",
   "pytest-asyncio>=1.5.0",
-  "hypothesis>=6.170.28",
+  "hypothesis>=6.173.2",
   "boto3-stubs[s3,ssm]>=1.44.18",
-  "pulumiverse-grafana>=2.46.0",
-  "pydantic-evals>=2.78.0",
+  "pulumiverse-grafana>=2.47.1",
+  "pydantic-evals>=2.81.0",
   "wandb[eval-table]>=0.31.2",
 ]
 

@@ -23,11 +23,11 @@ from opentelemetry.exporter.otlp.proto.http._log_exporter import (
     OTLPLogExporter,  # pyright: ignore[reportPrivateImportUsage]
 )
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 
 # These are beta still, so may change and break compatibility
 from opentelemetry.sdk._logs import (
     LoggerProvider,  # pyright: ignore[reportPrivateImportUsage]
-    LoggingHandler,  # pyright: ignore[reportPrivateImportUsage]
 )
 from opentelemetry.sdk._logs.export import (
     BatchLogRecordProcessor,  # pyright: ignore[reportPrivateImportUsage]
@@ -138,6 +138,8 @@ class BaseTelemetry:
         log_handler = LoggingHandler(
             level=log_level_value,
             logger_provider=otel_logger_provider,
+            # Off by default; keeps the code.* attributes on exported logs
+            log_code_attributes=True,
         )
 
         root_logger = logging.getLogger()
