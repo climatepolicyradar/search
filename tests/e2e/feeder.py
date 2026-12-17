@@ -1,3 +1,4 @@
+import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any
 from urllib.parse import quote
@@ -13,7 +14,7 @@ class CandidateLabelLink:
 
 @dataclass(frozen=True, kw_only=True)
 class CandidateSearchResult:
-    id: str
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
     type: str = "principal"
     slug: str | None = None
     title: str | None = None

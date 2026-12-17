@@ -12,7 +12,8 @@ from wandb import Run
 
 from relevance.api.client import SearchClient
 from relevance.reporters import html, otel, weights_and_biases
-from relevance.suites import documents, labels, passages, principals
+from relevance.suites import labels, passages
+from relevance.suites.documents import ccc, cclw, cpr, mcf
 from search.config import TEST_RESULTS_DIR
 
 app = typer.Typer()
@@ -20,10 +21,10 @@ app = typer.Typer()
 
 class Suite(StrEnum):
     labels = auto()
-    documents = auto()
-    document_comparisons = auto()
-    principals = auto()
-    principal_comparisons = auto()
+    documents_cpr = auto()
+    documents_cclw = auto()
+    documents_ccc = auto()
+    documents_mcf = auto()
     passages = auto()
     passages_within = auto()
     passage_comparisons = auto()
@@ -45,24 +46,24 @@ def run_suite(
                 partial(labels.run_search, client),
                 max_concurrency=4,
             )
-        case Suite.documents:
-            return documents.dataset.evaluate_sync(
-                partial(documents.run_search, client),
+        case Suite.documents_cpr:
+            return cpr.dataset.evaluate_sync(
+                client.principals,
                 max_concurrency=4,
             )
-        case Suite.document_comparisons:
-            return documents.comparisons.evaluate_sync(
-                partial(documents.run_pair, client),
+        case Suite.documents_cclw:
+            return cclw.dataset.evaluate_sync(
+                client.principals,
                 max_concurrency=4,
             )
-        case Suite.principals:
-            return principals.dataset.evaluate_sync(
-                partial(principals.run_search, client),
+        case Suite.documents_ccc:
+            return ccc.dataset.evaluate_sync(
+                client.principals,
                 max_concurrency=4,
             )
-        case Suite.principal_comparisons:
-            return principals.comparisons.evaluate_sync(
-                partial(principals.run_pair, client),
+        case Suite.documents_mcf:
+            return mcf.dataset.evaluate_sync(
+                client.principals,
                 max_concurrency=4,
             )
         case Suite.passages:

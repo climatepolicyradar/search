@@ -214,7 +214,6 @@ def test_a_geography_alias_finds_the_geography(test_client: TestClient, feeder: 
         geography_names=["United Kingdom"],
     )
     us = CandidateSearchResult(
-        id="us",
         title="Climate policy",
         geography_names=["United States"],
     )
@@ -306,7 +305,6 @@ def test_every_rewrite_rule_highlights_what_it_matched(test_client: TestClient, 
 def test_the_nz_rule_highlights_net_zero(test_client: TestClient, feeder: VespaFeeder) -> None:
     feeder.candidate_search_result(
         CandidateSearchResult(
-            id="doc",
             title="net zero",
             description="net zero",
         )
@@ -327,13 +325,25 @@ def test_titles_are_stemmed_with_kstem(test_client: TestClient, feeder: VespaFee
     assert hits == [{"doc"}, {"doc"}, set()]
 
 
+@pytest.mark.xfail(strict=True, reason="The index profiles keep possessives as part of the word; fixing it needs a reindex")
+def test_a_possessive_finds_the_bare_word(test_client: TestClient, feeder: VespaFeeder) -> None:
+    doc = CandidateSearchResult(title="Kenya NDC implementation plan")
+    feeder.candidate_search_result(doc)
+    assert _ids(test_client, query="NDC's") == {doc.id}
+
+
+def test_a_closed_compound_finds_the_open_one(test_client: TestClient, feeder: VespaFeeder) -> None:
+    doc = CandidateSearchResult(title="Coal phase out plan")
+    feeder.candidate_search_result(doc)
+    assert _ids(test_client, query="phaseout") == {doc.id}
+
+
 def test_acronyms_expand_to_their_long_forms(test_client: TestClient, feeder: VespaFeeder) -> None:
     long_forms = CandidateSearchResult(
         id="long",
         title="Financial Conduct Authority rules on Task Force on Climate-related Financial Disclosures",
     )
     unrelated = CandidateSearchResult(
-        id="unrelated",
         title="Unrelated environmental policy",
     )
     feeder.candidate_search_result(long_forms, unrelated)
@@ -347,7 +357,6 @@ def test_an_acronym_with_an_ordinal_matches_the_bare_acronym(test_client: TestCl
         title="Colombia Biennial Transparency Report. BTR1",
     )
     unrelated = CandidateSearchResult(
-        id="unrelated",
         title="Unrelated environmental policy",
     )
     feeder.candidate_search_result(report, unrelated)
@@ -372,23 +381,18 @@ def test_splitting_co2_is_one_way(test_client: TestClient, feeder: VespaFeeder) 
 
 _TITLED = [
     CandidateSearchResult(
-        id="zebra",
         title="Zebra memo",
     ),
     CandidateSearchResult(
-        id="apple",
         title="Apple brief",
     ),
     CandidateSearchResult(
-        id="magpie",
         title="Magpie brief",
     ),
     CandidateSearchResult(
-        id="fig",
         title="Fig brief",
     ),
     CandidateSearchResult(
-        id="untitled",
     ),
 ]
 
@@ -404,17 +408,14 @@ _DATED = [
         published_date=_epoch("2024-06-01T12:00:00Z"),
     ),
     CandidateSearchResult(
-        id="oldest",
         title="Oldest",
         published_date=_epoch("2010-01-01T00:00:00Z"),
     ),
     CandidateSearchResult(
-        id="newest",
         title="Newest",
         published_date=_epoch("2026-06-01T12:00:00Z"),
     ),
     CandidateSearchResult(
-        id="undated",
         title="Undated",
     ),
 ]
@@ -481,7 +482,6 @@ def test_a_quoted_phrase_matches_title_and_description_in_order(test_client: Tes
         description="The plan is built on a just transition.",
     )
     reordered = CandidateSearchResult(
-        id="reordered",
         title="A transition that is just and fair",
     )
     feeder.candidate_search_result(in_title, in_description, reordered)
@@ -492,7 +492,6 @@ def test_a_quoted_word_is_bolded_only_where_it_occurs_literally(test_client: Tes
     """Vespa's highlighter bolds longer words a term prefixes, unless services.xml turns that off."""
     feeder.candidate_search_result(
         CandidateSearchResult(
-            id="doc",
             title="Forest and forestry strategy",
             description="Protecting forests and the forest sector.",
         )
@@ -507,7 +506,6 @@ def test_a_quoted_word_is_bolded_only_where_it_occurs_literally(test_client: Tes
 def test_an_unquoted_word_bolds_its_stemmed_forms(test_client: TestClient, feeder: VespaFeeder) -> None:
     feeder.candidate_search_result(
         CandidateSearchResult(
-            id="doc",
             title="Forest strategy",
             description="Protecting forests.",
         )
@@ -531,7 +529,6 @@ def _bolded_long_text(client: TestClient, feeder: VespaFeeder, query: str) -> li
     """Juniper returns a 256-byte snippet unless services.xml asks for the whole field."""
     feeder.candidate_search_result(
         CandidateSearchResult(
-            id="doc",
             title="Land strategy",
             description=_LONG_TEXT,
         )
@@ -579,16 +576,13 @@ def test_quoted_and_unquoted_terms_are_both_required(test_client: TestClient, fe
         title="Peatland strategy for blue carbon",
     )
     free_only = CandidateSearchResult(
-        id="free-only",
         title="Peatland strategy",
         description="Carbon that is blue.",
     )
     phrase_only = CandidateSearchResult(
-        id="phrase-only",
         title="Seagrass strategy for blue carbon",
     )
     inflected = CandidateSearchResult(
-        id="inflected",
         title="Peatland strategy for blue carbons",
     )
     feeder.candidate_search_result(both, free_only, phrase_only, inflected)
@@ -598,7 +592,6 @@ def test_quoted_and_unquoted_terms_are_both_required(test_client: TestClient, fe
 def test_a_quoted_phrase_is_bolded_alongside_free_text(test_client: TestClient, feeder: VespaFeeder) -> None:
     feeder.candidate_search_result(
         CandidateSearchResult(
-            id="doc",
             title="A just transition framework",
             description="Delivering a just transition for coal regions.",
         )
@@ -751,7 +744,6 @@ def test_nature_based_solutions_survives_msm(test_client: TestClient, feeder: Ve
         passage_texts=["The priorities are: nature-based solutions, improving knowledge."],
     )
     acronym = CandidateSearchResult(
-        id="acronym",
         title="Data standards report",
         passage_texts=["Methods to Create an Open Standard Framework for NbS Data"],
     )
@@ -762,7 +754,6 @@ def test_nature_based_solutions_survives_msm(test_client: TestClient, feeder: Ve
 def test_nature_based_solutions_is_highlighted(test_client: TestClient, feeder: VespaFeeder) -> None:
     feeder.candidate_search_result(
         CandidateSearchResult(
-            id="doc",
             title="Federal Action Plan on Nature-Based Solutions",
             description="Scaling up nature-based solutions.",
         )
@@ -774,3 +765,18 @@ def test_nature_based_solutions_is_highlighted(test_client: TestClient, feeder: 
     ]
 
 
+
+
+def test_quoting_a_rewritten_term_does_not_match_more(test_client: TestClient, feeder: VespaFeeder) -> None:
+    short = CandidateSearchResult(title="Kenya NDC implementation plan")
+    long = CandidateSearchResult(title="Nationally determined contribution of Kenya")
+    feeder.candidate_search_result(short, long)
+    hits = [_ids(test_client, query=query, msm=0.7) for query in ('"ndc"', "ndc")]
+    assert hits == [{short.id}, {short.id, long.id}]
+
+
+def test_quoting_a_phrase_does_not_match_more(test_client: TestClient, feeder: VespaFeeder) -> None:
+    doc = CandidateSearchResult(title="Fund for responding to loss and damage")
+    feeder.candidate_search_result(doc)
+    hits = [_ids(test_client, query=query, msm=0.7) for query in ('"loss and damage"', "loss and damage")]
+    assert hits == [{doc.id}, {doc.id}]
