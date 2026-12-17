@@ -26,6 +26,21 @@ ROUTE TESTS [Route --> Service --> Mocked external resources]
 
 STORAGE TESTS [Storage --> Mocked HTTPX transport]
 
+## Banned in tests
+
+- patch or monkeypatch: Use parameters.
+- Shelling out to subprocesses: Use mocks or e.g. TestClient.
+- Making any real network / external service calls: Use E2E tests.
+
+Old tests may use these patterns, factor them out as they are worked on.
+
+## Stub / mock structure
+
+Mocked classes should always be hand-written, we're not using mocking
+frameworks. They should live in `tests/path/to/implementation` and there should
+be exactly one canonical stub instance per class, with methods to set responses
+etc.
+
 ## E2E tests
 
 E2E tests operate at the API level but go all the way through to a real, local
