@@ -151,7 +151,7 @@ async def test_all_asks_for_every_active_label_unranked(storage: VespaLabelStora
     handler.add_response(_EMPTY)
     await storage.all()
     body = handler.last_json()
-    assert [body["yql"], body["hits"], body["ranking.profile"]] == ['select * from sources labels where status contains "active"', 10_000, "unranked"]
+    assert [body["yql"], body["hits"], body["ranking.profile"]] == ['select * from sources labels where status contains "active"', 20_000, "unranked"]
 
 
 async def test_all_returns_the_labels(storage: VespaLabelStorage, handler: MockHandler) -> None:
