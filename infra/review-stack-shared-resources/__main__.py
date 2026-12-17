@@ -13,7 +13,6 @@ Deploy once to production; review stacks reference these outputs.
 """
 
 import json
-from typing import cast
 
 import pulumi
 import pulumi_aws as aws
@@ -28,10 +27,11 @@ account_id = aws_account.account_id
 ci_boundary_arn = pulumi.Output.secret(f"arn:aws:iam::{account_id}:policy/ci-boundary")
 
 # ---------------------------------------------------------------------------
-# OIDC Identity Provider (managed in aws_env, referenced here)
+# OIDC Identity Provider (managed in cpr-aws-iam's account-baseline)
 # ---------------------------------------------------------------------------
-aws_env_stack = pulumi.StackReference(f"{org_name}/aws_env/production")
-oidc_provider_arn = cast(str, aws_env_stack.get_output("production-oidc-provider-arn"))
+oidc_provider_arn = pulumi.Output.secret(
+    f"arn:aws:iam::{account_id}:oidc-provider/api.pulumi.com/oidc"
+)
 
 # ---------------------------------------------------------------------------
 # IAM Role for Pulumi Deployments (search review stacks)
