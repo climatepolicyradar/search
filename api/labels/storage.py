@@ -145,7 +145,7 @@ class VespaLabelStorage:
                     "yql": 'select * from sources labels where status contains "active"',
                     "ranking.profile": "unranked",
                     "query_profile": "default",
-                    "hits": 10_000,
+                    "hits": 20_000,
                 },
             )
             span.set_attribute("labels.count", len(page.hits))
