@@ -1,0 +1,30 @@
+values:
+  # Vespa Archive Access Configuration (matches project name)
+  description: IAM role for accessing all Vespa Cloud archive S3 buckets
+
+  # Tags to apply to resources
+  tags:
+    Project: navigator
+    Component: vespa-archive-access
+    ManagedBy: pulumi
+    Purpose: vespa-cloud-archive-access
+
+  # Vespa-specific configuration
+  policy:
+    # Policy was fetched from Vespa Cloud Console on 2025-06-25
+    fetched_date: 2025-06-25
+    source: vespa-cloud-console
+
+  productionAccountId:
+    fn::secret: "YOUR_VALUE_HERE"
+
+  aws:
+    region: eu-west-1 # Default region
+
+  # Export configuration for Pulumi stack(s)
+  pulumiConfig:
+    vespa-archive-access:description: ${description}
+    vespa-archive-access:tags: ${tags}
+    vespa-archive-access:policyFetchedDate: ${policy.fetched_date}
+    vespa-archive-access:productionAccountId: ${productionAccountId}
+    aws:region: ${aws.region}
