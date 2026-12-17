@@ -20,6 +20,11 @@ themselves.
 These storage classes that are mocked will then have their own tests, checking
 the shape of HTTP requests (or whatever) that they send using the MockTransport.
 
+Test names should be terse, `i_dont_enjoy_reading_novels_in_snake_case`, but
+sufficient to explain precisely what is being tested. Avoid verbose comments
+around tests, a one liner above a case can be added if the _why_ is not
+intuitive or to link to a ticket number.
+
 General shape:
 
 ROUTE TESTS [Route --> Service --> Mocked external resources]
